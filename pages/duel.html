@@ -17,7 +17,12 @@
       host=<query>       more settings for the left game (default
                          "map=demo1&deathmatch=1"), URL-encoded
       join=<query>       more settings for the right game, URL-encoded
-    For example ?host=map%3Ddemo2%26deathmatch%3D1 .
+      bots=join|host|both|none
+                         which games a bot plays (botplay, from the
+                         game's snapshots; default join: you play the
+                         left game against it)
+      skill=0..3         the bots' skill (default 1)
+    For example ?host=map%3Ddemo2%26deathmatch%3D1&bots=both .
   -->
   <style>
     :root {
@@ -66,7 +71,7 @@
   <main>
     <h1>Duel</h1>
     <p>Two games on one page: the left one hosts, the right one joins it through the browser, with no server.
-      Click a game to play in it. <a href="./">Back</a></p>
+      Click a game to play in it; a bot plays the one marked so. <a href="./">Back</a></p>
     <div class="games">
       <section class="game">
         <h2>Host <span class="status" id="host-status">starting</span></h2>
@@ -84,14 +89,19 @@
     const name = params.get("name") || "duel";
     const hostQuery = params.has("host") ? params.get("host") : "map=demo1&deathmatch=1";
     const joinQuery = params.get("join") || "";
+    const bots = params.get("bots") || "join";
+    const botSkill = params.get("skill") || "1";
+    const hostBot = bots === "host" || bots === "both";
+    const joinBot = bots === "join" || bots === "both";
     const play = "play/index.html?";
     const hostFrame = document.getElementById("host-frame");
     const joinFrame = document.getElementById("join-frame");
     const hostStatus = document.getElementById("host-status");
     const joinStatus = document.getElementById("join-status");
 
-    function query(extra, key) {
-      const q = extra ? extra + "&" : "";
+    function query(extra, key, bot) {
+      let q = extra ? extra + "&" : "";
+      if (bot) q += "botplay=" + encodeURIComponent(botSkill) + "&";
       return q + key + "=" + encodeURIComponent(name);
     }
 
@@ -99,8 +109,8 @@
     function startJoining() {
       if (joinStarted) return;
       joinStarted = true;
-      joinStatus.textContent = "joins " + name;
-      joinFrame.src = play + query(joinQuery, "connect");
+      joinStatus.textContent = "joins " + name + (joinBot ? ", a bot plays" : "");
+      joinFrame.src = play + query(joinQuery, "connect", joinBot);
       console.log("Duel: the host is up, opening the joining game");
     }
 
@@ -113,11 +123,11 @@
     channel.onmessage = function (e) {
       const m = e.data;
       if (m && m.hello === name) {
-        hostStatus.textContent = "hosting as " + name;
+        hostStatus.textContent = "hosting as " + name + (hostBot ? ", a bot plays" : "");
         startJoining();
       }
     };
-    hostFrame.src = play + query(hostQuery, "host");
+    hostFrame.src = play + query(hostQuery, "host", hostBot);
   })();
   </script>
 </body>

@@ -138,6 +138,9 @@ var
   DMFlags: Integer = 0;
   { +set bots N: bots added when the first map has loaded }
   StartBots: Integer = 0;
+  { +set botplay N: a bot of skill N plays the view's own player from its
+    snapshots, a joining game's too (-1: no; console botplay) }
+  StartBotPlay: Integer = -1;
   { +set port N: other instances may join this one's game (UDP; 0 = no);
     +connect host:port: join that game instead of starting one }
   NetHostPort: Integer = 0;

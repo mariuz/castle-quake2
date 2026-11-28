@@ -2,8 +2,8 @@
 unit QuakeBot;
 
 { A TQuakeBot plays a player like a person at a client would: each frame it
-  looks at the server's world from its player's eye (sight lines through
-  TQuakeWorld.WorldTrace, the items it can see), then decides a usercmd:
+  looks from its player's eye at what a TBotSenses tells it (sight lines
+  through its Trace, the enemies and items there are), then decides a usercmd:
   forward / side moves, a jump, the view's yaw and pitch, fire, and weapon
   changes. The view sends that through a test client's loopback channel,
   so the server runs a bot like any other client (pmove, the gun's frames,
@@ -15,7 +15,16 @@ unit QuakeBot;
   changes now and then, and turns at a limited speed: all by skill 0..3.
   Without an enemy it goes to the last spot it saw one, else to the best
   item it can see (worth by what it lacks), else wanders, turning away from
-  walls, drops and lava / slime; it jumps and turns when stuck. }
+  walls, drops and lava / slime; it jumps and turns when stuck.
+
+  Senses (roadmap E.4 step 3): TWorldBotSenses reads the server's world
+  (the bots of E.3: test clients of the hosting game); TClientBotSenses
+  reads only what a client has: its last snapshot (the other players are
+  entities 1 .. MaxNetClients, items rotate and show an item's model), its
+  predicted player, the stats the snapshot carries (ammo only of the
+  weapon in hand: other ammo is what it saw last, else unknown) and the
+  map's brushes for sight lines. The view plays with one (botplay), also
+  in a joining game. }
 
 {$mode objfpc}{$H+}
 
@@ -23,12 +32,75 @@ interface
 
 uses
   SysUtils, Math, CastleVectors,
-  QuakeHud, QuakeEntities, QuakeWorld;
+  QuakeHud, QuakeEntities, QuakeTrace, QuakeWorld, QuakePMove, QuakeNet, QuakeClient;
 
 const
   BotMaxSkill = 3;
 
 type
+  { Something the bot may see: an enemy (Id a player number, or another
+    number kept while the enemy lives) or an item (Id kept while it lies
+    there, Def its item) }
+  TBotThing = record
+    Id: PtrInt;
+    Pos: TVector3;
+    Def: PQuakeItemDef;
+  end;
+
+  { What a bot knows this frame (Quake coordinates): filled, then Think }
+  TBotSenses = class
+  public
+    { False: no map or no player yet, nothing to do }
+    Ready: Boolean;
+    Origin, Mins, Maxs: TVector3;
+    ViewHeight: Single;
+    Dead: Boolean;
+    Stats: TQuakePlayerStats;
+    { The enemies are players (deathmatch), else monsters }
+    EnemiesArePlayers: Boolean;
+    { Weapons it owns can't be picked again (dmflags) }
+    WeaponsStay: Boolean;
+    Enemies, Items: array of TBotThing;
+    EnemyCount, ItemCount: Integer;
+    procedure Clear;
+    procedure AddEnemy(const Id: PtrInt; const Pos: TVector3);
+    procedure AddItem(const Id: PtrInt; const Pos: TVector3; const Def: PQuakeItemDef);
+    function FindEnemy(const Id: PtrInt; out Pos: TVector3): Boolean;
+    function FindItem(const Id: PtrInt; out Thing: TBotThing): Boolean;
+    { A box trace that doesn't hit the bot's own player }
+    function Trace(const Start, Stop, AMins, AMaxs: TVector3; const Mask: Integer): TQuakeTrace; virtual; abstract;
+    function PointContents(const P: TVector3): Integer; virtual; abstract;
+  end;
+
+  { Senses read from the server's world (a bot of the hosting game) }
+  TWorldBotSenses = class(TBotSenses)
+  strict private
+    FWorld: TQuakeWorld;
+    FIgnore: TObject;
+  public
+    procedure Fill(const World: TQuakeWorld; const Me: TQuakePlayer);
+    function Trace(const Start, Stop, AMins, AMaxs: TVector3; const Mask: Integer): TQuakeTrace; override;
+    function PointContents(const P: TVector3): Integer; override;
+  end;
+
+  { Senses read from a client: its last snapshot and predicted player; the
+    map for sight lines (World: only its brushes matter, a joining game's
+    ClientOnly world has them) }
+  TClientBotSenses = class(TBotSenses)
+  strict private
+    FWorld: TQuakeWorld;
+    FIgnore: TObject;
+    { Ammo seen last of each type (-1: never seen) }
+    FKnownAmmo: array[TAmmoType] of Integer;
+  public
+    constructor Create;
+    { Ignore: the player's own box in World, if it has one there }
+    procedure Fill(const World: TQuakeWorld; const Client: TQuakeClient; const PM: TQuakePMove;
+      const Ignore: TObject);
+    function Trace(const Start, Stop, AMins, AMaxs: TVector3; const Mask: Integer): TQuakeTrace; override;
+    function PointContents(const P: TVector3): Integer; override;
+  end;
+
   TQuakeBot = class
   strict private
     FNumber, FSkill: Integer;
@@ -36,16 +108,16 @@ type
     { The enemy (a player number, or a monster compared only by identity:
       never dereferenced after this frame), where it was seen last, and for
       how long it has been in sight }
-    FEnemyPlayer: Integer;
-    FEnemyMonster: TObject;
+    FEnemyId: PtrInt;
+    FEnemyIsPlayer: Boolean;
     FEnemyVisible: Boolean;
     FEnemyPos: TVector3;
     FEnemySeen: Single;
     FLastSeenPos: TVector3;
     FLastSeenTime: Single;
-    { An item goal: index in World.Pickups (-1: none), one skipped after
-      getting stuck on the way, and its seconds left }
-    FGoalItem, FSkipItem: Integer;
+    { An item goal: its Id (-1: none), one skipped after getting stuck on
+      the way, and its seconds left }
+    FGoalItem, FSkipItem: PtrInt;
     FSkipTime: Single;
     FGoalText: String;
     FSightTimer, FAimTimer, FStrafeTimer, FWeaponTimer, FProbeTimer: Single;
@@ -60,28 +132,30 @@ type
     FShots: Integer;
     FPrevFire: Boolean;
     { Hurt lately: looks all around (no front cone) }
-    FLastHealth: Integer;
+    FHealthBefore: Integer;
+    { Health and weapon at the last Think (Describe) }
+    FLastHealth, FWeapon: Integer;
     FAlertTime: Single;
     function NextRandom: Single;
     function RandomRange(const A, B: Single): Single;
-    procedure FindEnemy(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye: TVector3);
-    procedure FindItem(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye: TVector3);
-    function Visible(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye, Target: TVector3): Boolean;
-    function SafeStep(const World: TQuakeWorld; const Me: TQuakePlayer; const DirYaw, Dist: Single): Single;
+    procedure FindEnemy(const S: TBotSenses; const Eye: TVector3);
+    procedure FindItem(const S: TBotSenses; const Eye: TVector3);
+    function Visible(const S: TBotSenses; const Eye, Target: TVector3): Boolean;
+    function SafeStep(const S: TBotSenses; const DirYaw, Dist: Single): Single;
     procedure TurnTo(const WantYaw, WantPitch, Dt: Single);
-    procedure MoveTo(const World: TQuakeWorld; const Me: TQuakePlayer; const Point: TVector3; const Dt: Single);
-    procedure Wander(const World: TQuakeWorld; const Me: TQuakePlayer; const Dt: Single);
+    procedure MoveTo(const S: TBotSenses; const Point: TVector3; const Dt: Single);
+    procedure Wander(const S: TBotSenses; const Dt: Single);
   public
     { This frame's usercmd (moves -1..1, Quake degrees; pitch up positive) }
     Forward, Side, Yaw, Pitch: Single;
     Jump, Fire: Boolean;
     constructor Create(const ANumber, ASkill: Integer; const AYaw: Single);
-    { Decide this frame's command for Me (the bot's player on the server) }
-    procedure Think(const World: TQuakeWorld; const Me: TQuakePlayer; const Dt: Single);
+    { Decide this frame's command from what S tells }
+    procedure Think(const S: TBotSenses; const Dt: Single);
     { A weapon slot to ask the server for ("weapon N"), once }
     function TakeWeaponRequest(out Slot: Integer): Boolean;
-    { One line for the V log }
-    function Describe(const World: TQuakeWorld; const Me: TQuakePlayer): String;
+    { One line for the V log (health and weapon of the last Think) }
+    function Describe: String;
     { View direction of Yaw / Pitch (Quake coordinates) }
     function ViewDir: TVector3;
     property Skill: Integer read FSkill;
@@ -106,11 +180,13 @@ function BotWeaponChoice(const Stats: TQuakePlayerStats; const Dist: Single): In
   owns can't be picked again }
 function BotItemWorth(const Def: TQuakeItemDef; const Stats: TQuakePlayerStats;
   const WeaponsStay: Boolean): Single;
+{ The item whose model a snapshot entity shows (nil: none) }
+function ItemDefOfModel(const ModelPath: String): PQuakeItemDef;
 
 implementation
 
 uses
-  QuakeBsp, QuakeTrace, QuakeSettings, QuakePMove, QuakeLight;
+  QuakeBsp, QuakeSettings, QuakeLight;
 
 function BotAngleDiff(const A, B: Single): Single;
 begin
@@ -223,6 +299,213 @@ begin
   end;
 end;
 
+{ TBotSenses }
+
+procedure TBotSenses.Clear;
+begin
+  Ready := False;
+  Dead := False;
+  EnemyCount := 0;
+  ItemCount := 0;
+end;
+
+procedure TBotSenses.AddEnemy(const Id: PtrInt; const Pos: TVector3);
+begin
+  if EnemyCount = Length(Enemies) then
+    SetLength(Enemies, 2 * EnemyCount + 8);
+  Enemies[EnemyCount].Id := Id;
+  Enemies[EnemyCount].Pos := Pos;
+  Enemies[EnemyCount].Def := nil;
+  Inc(EnemyCount);
+end;
+
+procedure TBotSenses.AddItem(const Id: PtrInt; const Pos: TVector3; const Def: PQuakeItemDef);
+begin
+  if ItemCount = Length(Items) then
+    SetLength(Items, 2 * ItemCount + 16);
+  Items[ItemCount].Id := Id;
+  Items[ItemCount].Pos := Pos;
+  Items[ItemCount].Def := Def;
+  Inc(ItemCount);
+end;
+
+function TBotSenses.FindEnemy(const Id: PtrInt; out Pos: TVector3): Boolean;
+var
+  I: Integer;
+begin
+  for I := 0 to EnemyCount - 1 do
+    if Enemies[I].Id = Id then
+    begin
+      Pos := Enemies[I].Pos;
+      Exit(True);
+    end;
+  Pos := TVector3.Zero;
+  Result := False;
+end;
+
+function TBotSenses.FindItem(const Id: PtrInt; out Thing: TBotThing): Boolean;
+var
+  I: Integer;
+begin
+  for I := 0 to ItemCount - 1 do
+    if Items[I].Id = Id then
+    begin
+      Thing := Items[I];
+      Exit(True);
+    end;
+  Thing := Default(TBotThing);
+  Result := False;
+end;
+
+{ TWorldBotSenses }
+
+procedure TWorldBotSenses.Fill(const World: TQuakeWorld; const Me: TQuakePlayer);
+var
+  P: TQuakePlayer;
+  M: TQuakeMonster;
+  Pick: TQuakePickup;
+  I: Integer;
+begin
+  Clear;
+  FWorld := World;
+  FIgnore := nil;
+  if (World = nil) or (World.Bsp = nil) or (Me = nil) or (Me.PM = nil) then
+    Exit;
+  Ready := True;
+  FIgnore := Me.PM;
+  Origin := Me.PM.Origin;
+  Mins := Me.PM.Mins;
+  Maxs := Me.PM.Maxs;
+  ViewHeight := Me.PM.ViewHeight;
+  Dead := Me.Dead;
+  Stats := Me.Stats;
+  EnemiesArePlayers := Deathmatch;
+  WeaponsStay := DMFlag(DF_WEAPONS_STAY);
+  if Deathmatch then
+  begin
+    for P in World.Players do
+      if (P <> Me) and not P.Dead and (P.PM <> nil) and not (P.Local and NoTarget) then
+        AddEnemy(P.Number, P.PM.Origin);
+  end else
+    for M in World.Monsters do
+      if M.IsAlive and not M.Dormant and not M.GoodGuy and (M.Transform <> nil) and M.Transform.Exists then
+        AddEnemy(PtrInt(M), M.Origin + (M.BoxMins + M.ShotBoxMaxs) * 0.5);
+  for I := 0 to World.Pickups.Count - 1 do
+  begin
+    Pick := World.Pickups[I];
+    if not Pick.Collected and (Pick.Def <> nil) then
+      AddItem(I, CgeToQuake(Pick.Origin), Pick.Def);
+  end;
+end;
+
+function TWorldBotSenses.Trace(const Start, Stop, AMins, AMaxs: TVector3; const Mask: Integer): TQuakeTrace;
+begin
+  Result := FWorld.WorldTrace(Start, Stop, AMins, AMaxs, Mask, FIgnore);
+end;
+
+function TWorldBotSenses.PointContents(const P: TVector3): Integer;
+begin
+  Result := FWorld.Bsp.PointContents(P);
+end;
+
+{ TClientBotSenses }
+
+function ItemDefOfModel(const ModelPath: String): PQuakeItemDef;
+var
+  I: Integer;
+begin
+  if ModelPath <> '' then
+    for I := Low(ItemDefs) to High(ItemDefs) do
+      if SameText(ItemDefs[I].Model, ModelPath) then
+        Exit(@ItemDefs[I]);
+  Result := nil;
+end;
+
+constructor TClientBotSenses.Create;
+var
+  A: TAmmoType;
+begin
+  inherited Create;
+  for A := Low(TAmmoType) to High(TAmmoType) do
+    FKnownAmmo[A] := -1;
+end;
+
+procedure TClientBotSenses.Fill(const World: TQuakeWorld; const Client: TQuakeClient; const PM: TQuakePMove;
+  const Ignore: TObject);
+var
+  F: TNetFrame;
+  E: TNetEntityState;
+  Def: PQuakeItemDef;
+  A: TAmmoType;
+  Weapon: Integer;
+begin
+  Clear;
+  FWorld := World;
+  FIgnore := Ignore;
+  if (World = nil) or (World.Bsp = nil) or (Client = nil) or (PM = nil) or not Client.Frame.Valid then
+    Exit;
+  F := Client.Frame;
+  Ready := True;
+  Origin := PM.Origin;
+  Mins := PM.Mins;
+  Maxs := PM.Maxs;
+  ViewHeight := PM.ViewHeight;
+  Dead := (F.Player.PmType <> NetPmNormal) or (F.Player.Stats[StatHealth] <= 0);
+  EnemiesArePlayers := Client.Deathmatch;
+  WeaponsStay := False;
+
+  { The stats a snapshot carries }
+  Stats := Default(TQuakePlayerStats);
+  Stats.Health := F.Player.Stats[StatHealth];
+  Stats.MaxHealth := 100;
+  Stats.Armor := F.Player.Stats[StatArmor];
+  Stats.ArmorType := F.Player.Stats[StatArmorType];
+  Weapon := F.Player.Stats[StatWeapon];
+  Stats.CurrentWeapon := Weapon;
+  Stats.WeaponMask := Cardinal(Word(F.Player.Stats[StatWeaponsLow])) or
+    (Cardinal(Word(F.Player.Stats[StatWeaponsHigh])) shl 16);
+  Stats.Keys := Cardinal(Word(F.Player.Stats[StatKeysLow])) or
+    (Cardinal(Word(F.Player.Stats[StatKeysHigh])) shl 16);
+  if (Weapon >= Low(WeaponDefs)) and (Weapon <= High(WeaponDefs)) and
+     (WeaponDefs[Weapon].AmmoType <> atNone) and (F.Player.Stats[StatAmmo] >= 0) then
+    FKnownAmmo[WeaponDefs[Weapon].AmmoType] := F.Player.Stats[StatAmmo];
+  for A := Low(TAmmoType) to High(TAmmoType) do
+  begin
+    Stats.MaxAmmo[A] := 200;
+    { Never seen: assume some (the server changes away from an empty gun) }
+    if FKnownAmmo[A] >= 0 then
+      Stats.Ammo[A] := FKnownAmmo[A]
+    else
+      Stats.Ammo[A] := 50;
+  end;
+
+  for E in F.Entities do
+  begin
+    if (E.Number >= 1) and (E.Number <= MaxNetClients) then
+    begin
+      { Another living player (the dead aren't sent) }
+      if Client.Deathmatch then
+        AddEnemy(E.Number, E.Origin);
+      Continue;
+    end;
+    if (E.Effects and NetEfRotate) = 0 then
+      Continue;
+    Def := ItemDefOfModel(Client.ModelNames[E.ModelIndex]);
+    if Def <> nil then
+      AddItem(E.Number, E.Origin, Def);
+  end;
+end;
+
+function TClientBotSenses.Trace(const Start, Stop, AMins, AMaxs: TVector3; const Mask: Integer): TQuakeTrace;
+begin
+  Result := FWorld.WorldTrace(Start, Stop, AMins, AMaxs, Mask, FIgnore);
+end;
+
+function TClientBotSenses.PointContents(const P: TVector3): Integer;
+begin
+  Result := FWorld.Bsp.PointContents(P);
+end;
+
 { TQuakeBot }
 
 constructor TQuakeBot.Create(const ANumber, ASkill: Integer; const AYaw: Single);
@@ -263,23 +546,21 @@ begin
   Result := Vector3(Cos(P) * Cos(Y), Cos(P) * Sin(Y), Sin(P));
 end;
 
-function TQuakeBot.Visible(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye, Target: TVector3): Boolean;
+function TQuakeBot.Visible(const S: TBotSenses; const Eye, Target: TVector3): Boolean;
 var
   T: TQuakeTrace;
 begin
-  T := World.WorldTrace(Eye, Target, TVector3.Zero, TVector3.Zero, MASK_OPAQUE, Me.PM);
+  T := S.Trace(Eye, Target, TVector3.Zero, TVector3.Zero, MASK_OPAQUE);
   Result := not T.StartSolid and (T.Fraction >= 1);
 end;
 
-procedure TQuakeBot.FindEnemy(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye: TVector3);
+procedure TQuakeBot.FindEnemy(const S: TBotSenses; const Eye: TVector3);
 var
-  P: TQuakePlayer;
-  M: TQuakeMonster;
   BestDist, D: Single;
-  BestPlayer: Integer;
-  BestMonster: TObject;
-  BestPos, Pos, Delta, Facing: TVector3;
+  BestId: PtrInt;
+  BestPos, Delta, Facing: TVector3;
   Found: Boolean;
+  I: Integer;
 
   { In the front cone, close by or the enemy it has now }
   function Considered(const Pos: TVector3; const Current: Boolean): Boolean;
@@ -297,53 +578,29 @@ var
 begin
   Facing := Vector3(Cos(DegToRad(Yaw)), Sin(DegToRad(Yaw)), 0);
   BestDist := MaxSingle;
-  BestPlayer := 0;
-  BestMonster := nil;
+  BestId := 0;
   BestPos := TVector3.Zero;
   Found := False;
-  if Deathmatch then
+  for I := 0 to S.EnemyCount - 1 do
   begin
-    for P in World.Players do
+    if not Considered(S.Enemies[I].Pos, S.Enemies[I].Id = FEnemyId) then
+      Continue;
+    if (D < BestDist) and Visible(S, Eye, S.Enemies[I].Pos) then
     begin
-      if (P = Me) or P.Dead or (P.PM = nil) then
-        Continue;
-      if P.Local and NoTarget then
-        Continue;
-      Pos := P.PM.Origin;
-      if not Considered(Pos, P.Number = FEnemyPlayer) then
-        Continue;
-      if (D < BestDist) and Visible(World, Me, Eye, Pos) then
-      begin
-        BestDist := D;
-        BestPlayer := P.Number;
-        BestPos := Pos;
-        Found := True;
-      end;
+      BestDist := D;
+      BestId := S.Enemies[I].Id;
+      BestPos := S.Enemies[I].Pos;
+      Found := True;
     end;
-  end else
-    for M in World.Monsters do
-    begin
-      if (not M.IsAlive) or M.Dormant or M.GoodGuy or (M.Transform = nil) or not M.Transform.Exists then
-        Continue;
-      Pos := M.Origin + (M.BoxMins + M.ShotBoxMaxs) * 0.5;
-      if not Considered(Pos, M = FEnemyMonster) then
-        Continue;
-      if (D < BestDist) and Visible(World, Me, Eye, Pos) then
-      begin
-        BestDist := D;
-        BestMonster := M;
-        BestPos := Pos;
-        Found := True;
-      end;
-    end;
+  end;
 
   if Found then
   begin
     { A new enemy: the reaction time starts again }
-    if (BestPlayer <> FEnemyPlayer) or (BestMonster <> FEnemyMonster) or not FEnemyVisible then
+    if (BestId <> FEnemyId) or not FEnemyVisible then
       FEnemySeen := 0;
-    FEnemyPlayer := BestPlayer;
-    FEnemyMonster := BestMonster;
+    FEnemyId := BestId;
+    FEnemyIsPlayer := S.EnemiesArePlayers;
     FEnemyVisible := True;
     FEnemyPos := BestPos;
     FLastSeenPos := BestPos;
@@ -351,47 +608,43 @@ begin
   end else
   begin
     FEnemyVisible := False;
-    FEnemyPlayer := 0;
-    FEnemyMonster := nil;
+    FEnemyId := 0;
   end;
 end;
 
-procedure TQuakeBot.FindItem(const World: TQuakeWorld; const Me: TQuakePlayer; const Eye: TVector3);
+procedure TQuakeBot.FindItem(const S: TBotSenses; const Eye: TVector3);
 var
-  I, Best: Integer;
-  Pick: TQuakePickup;
+  I: Integer;
+  Best: PtrInt;
   Worth, Score, BestScore, Dist: Single;
   Pos, Feet: TVector3;
-  WeaponsStay: Boolean;
 begin
-  WeaponsStay := DMFlag(DF_WEAPONS_STAY);
-  Feet := Me.PM.Origin + Vector3(0, 0, Me.PM.Mins.Z);
+  Feet := S.Origin + Vector3(0, 0, S.Mins.Z);
   Best := -1;
   BestScore := 0;
-  for I := 0 to World.Pickups.Count - 1 do
+  for I := 0 to S.ItemCount - 1 do
   begin
-    Pick := World.Pickups[I];
-    if Pick.Collected or (Pick.Def = nil) or (I = FSkipItem) then
+    if S.Items[I].Id = FSkipItem then
       Continue;
-    Pos := CgeToQuake(Pick.Origin);
+    Pos := S.Items[I].Pos;
     Dist := (Pos - Feet).Length;
     { Close enough, and not on a ledge above a step }
     if (Dist > 1024) or (Pos.Z - Feet.Z > 40) then
       Continue;
-    Worth := BotItemWorth(Pick.Def^, Me.Stats, WeaponsStay);
+    Worth := BotItemWorth(S.Items[I].Def^, S.Stats, S.WeaponsStay);
     if Worth <= 0 then
       Continue;
     Score := Worth / (1 + Dist / 256);
-    if (Score > BestScore) and Visible(World, Me, Eye, Pos + Vector3(0, 0, 8)) then
+    if (Score > BestScore) and Visible(S, Eye, Pos + Vector3(0, 0, 8)) then
     begin
       BestScore := Score;
-      Best := I;
+      Best := S.Items[I].Id;
     end;
   end;
   FGoalItem := Best;
 end;
 
-function TQuakeBot.SafeStep(const World: TQuakeWorld; const Me: TQuakePlayer; const DirYaw, Dist: Single): Single;
+function TQuakeBot.SafeStep(const S: TBotSenses; const DirYaw, Dist: Single): Single;
 var
   Org, Dir, Stop: TVector3;
   T, Down: TQuakeTrace;
@@ -399,30 +652,26 @@ var
 begin
   { How far it can walk that way (0..1 of Dist): stopped by walls, and 0
     when the ground there is a drop deeper than 200 or lava / slime }
-  Org := Me.PM.Origin;
+  Org := S.Origin;
   Dir := Vector3(Cos(DegToRad(DirYaw)), Sin(DegToRad(DirYaw)), 0);
   { Steps: the box is lifted by a step's height }
-  T := World.WorldTrace(Org + Vector3(0, 0, 18), Org + Vector3(0, 0, 18) + Dir * Dist,
-    Me.PM.Mins, Me.PM.Maxs, MASK_PLAYERSOLID, Me.PM);
+  T := S.Trace(Org + Vector3(0, 0, 18), Org + Vector3(0, 0, 18) + Dir * Dist,
+    S.Mins, S.Maxs, MASK_PLAYERSOLID);
   if T.StartSolid then
-    T := World.WorldTrace(Org, Org + Dir * Dist, Me.PM.Mins, Me.PM.Maxs, MASK_PLAYERSOLID, Me.PM);
+    T := S.Trace(Org, Org + Dir * Dist, S.Mins, S.Maxs, MASK_PLAYERSOLID);
   Result := T.Fraction;
   if Result <= 0 then
     Exit;
   { The ground in front of the box's leading edge }
   Stop := T.EndPos + Dir * 16;
-  Down := World.WorldTrace(Stop, Stop - Vector3(0, 0, 220), Me.PM.Mins, Me.PM.Maxs,
-    MASK_PLAYERSOLID, Me.PM);
+  Down := S.Trace(Stop, Stop - Vector3(0, 0, 220), S.Mins, S.Maxs, MASK_PLAYERSOLID);
   if Down.StartSolid then
     Exit;
   if Down.Fraction >= 1 then
     Exit(0);
-  if World.Bsp <> nil then
-  begin
-    Contents := World.Bsp.PointContents(Down.EndPos + Vector3(0, 0, Me.PM.Mins.Z + 1));
-    if (Contents and (CONTENTS_LAVA or CONTENTS_SLIME)) <> 0 then
-      Exit(0);
-  end;
+  Contents := S.PointContents(Down.EndPos + Vector3(0, 0, S.Mins.Z + 1));
+  if (Contents and (CONTENTS_LAVA or CONTENTS_SLIME)) <> 0 then
+    Exit(0);
 end;
 
 procedure TQuakeBot.TurnTo(const WantYaw, WantPitch, Dt: Single);
@@ -438,12 +687,12 @@ begin
   Pitch := EnsureRange(Pitch, -80, 80);
 end;
 
-procedure TQuakeBot.MoveTo(const World: TQuakeWorld; const Me: TQuakePlayer; const Point: TVector3; const Dt: Single);
+procedure TQuakeBot.MoveTo(const S: TBotSenses; const Point: TVector3; const Dt: Single);
 var
   Delta: TVector3;
   WantYaw: Single;
 begin
-  Delta := Point - Me.PM.Origin;
+  Delta := Point - S.Origin;
   WantYaw := RadToDeg(ArcTan2(Delta.Y, Delta.X));
   TurnTo(WantYaw, 0, Dt);
   if Abs(BotAngleDiff(WantYaw, Yaw)) < 45 then
@@ -453,7 +702,7 @@ begin
   Side := 0;
 end;
 
-procedure TQuakeBot.Wander(const World: TQuakeWorld; const Me: TQuakePlayer; const Dt: Single);
+procedure TQuakeBot.Wander(const S: TBotSenses; const Dt: Single);
 var
   I: Integer;
   Y, Score, BestScore, BestYaw: Single;
@@ -462,7 +711,7 @@ begin
   if FProbeTimer <= 0 then
   begin
     FProbeTimer := 0.3;
-    if SafeStep(World, Me, FWanderYaw, 96) < 0.7 then
+    if SafeStep(S, FWanderYaw, 96) < 0.7 then
     begin
       { Blocked: the most open of 8 directions, rather ahead than back }
       BestScore := -1;
@@ -470,7 +719,7 @@ begin
       for I := 0 to 7 do
       begin
         Y := FWanderYaw + I * 45 + RandomRange(-15, 15);
-        Score := SafeStep(World, Me, Y, 192) + RandomRange(0, 0.2);
+        Score := SafeStep(S, Y, 192) + RandomRange(0, 0.2);
         if Abs(BotAngleDiff(Y, FWanderYaw + 180)) < 50 then
           Score := Score - 0.3;
         if Score > BestScore then
@@ -492,13 +741,12 @@ begin
   Side := 0;
 end;
 
-procedure TQuakeBot.Think(const World: TQuakeWorld; const Me: TQuakePlayer; const Dt: Single);
+procedure TQuakeBot.Think(const S: TBotSenses; const Dt: Single);
 var
-  Eye, Delta, Target, Flat: TVector3;
+  Eye, Delta, Target, Flat, Pos: TVector3;
   Dist, WantYaw, WantPitch, MoveYaw: Single;
   Slot: Integer;
-  P: TQuakePlayer;
-  Pick: TQuakePickup;
+  Goal: TBotThing;
   Moving: Boolean;
 
   function YawOfMove: Single;
@@ -523,14 +771,15 @@ begin
   Side := 0;
   Jump := False;
   Fire := False;
-  if (Me = nil) or (Me.PM = nil) or (World.Bsp = nil) then
+  if not S.Ready then
     Exit;
-  if Me.Dead then
+  FLastHealth := S.Stats.Health;
+  FWeapon := S.Stats.CurrentWeapon;
+  if S.Dead then
   begin
     { Fire respawns it (deathmatch); a new life forgets the old one }
     Fire := True;
-    FEnemyPlayer := 0;
-    FEnemyMonster := nil;
+    FEnemyId := 0;
     FEnemyVisible := False;
     FLastSeenTime := 0;
     FGoalItem := -1;
@@ -539,12 +788,12 @@ begin
     Pitch := 0;
     Exit;
   end;
-  Eye := Me.PM.Origin + Vector3(0, 0, Me.PM.ViewHeight);
+  Eye := S.Origin + Vector3(0, 0, S.ViewHeight);
   FWeaponTimer := FWeaponTimer - Dt;
   FSkipTime := FSkipTime - Dt;
   FAlertTime := FAlertTime - Dt;
   { Hurt by something it doesn't see: turn around and look everywhere }
-  if (Me.Stats.Health < FLastHealth) and not FEnemyVisible then
+  if (S.Stats.Health < FHealthBefore) and not FEnemyVisible then
   begin
     FAlertTime := 2;
     FSightTimer := 0;
@@ -553,7 +802,7 @@ begin
     FProbeTimer := 0.5;
     FLastSeenTime := 0;
   end;
-  FLastHealth := Me.Stats.Health;
+  FHealthBefore := S.Stats.Health;
   if FSkipTime <= 0 then
     FSkipItem := -1;
 
@@ -562,9 +811,9 @@ begin
   if FSightTimer <= 0 then
   begin
     FSightTimer := 0.1;
-    FindEnemy(World, Me, Eye);
+    FindEnemy(S, Eye);
     if not FEnemyVisible then
-      FindItem(World, Me, Eye);
+      FindItem(S, Eye);
   end;
 
   if FEnemyVisible then
@@ -574,10 +823,8 @@ begin
     { A player is followed between looks; a monster is aimed at where the
       last look saw it }
     Target := FEnemyPos;
-    if FEnemyPlayer <> 0 then
-      for P in World.Players do
-        if (P.Number = FEnemyPlayer) and (P.PM <> nil) and not P.Dead then
-          Target := P.PM.Origin;
+    if FEnemyIsPlayer and S.FindEnemy(FEnemyId, Pos) then
+      Target := Pos;
     Delta := Target - Eye;
     Dist := Delta.Length;
     FAimTimer := FAimTimer - Dt;
@@ -590,8 +837,8 @@ begin
     WantYaw := RadToDeg(ArcTan2(Delta.Y, Delta.X)) + FAimErrYaw;
     WantPitch := RadToDeg(ArcTan2(Delta.Z, Sqrt(Sqr(Delta.X) + Sqr(Delta.Y)))) + FAimErrPitch;
     TurnTo(WantYaw, WantPitch, Dt);
-    Slot := BotWeaponChoice(Me.Stats, Dist);
-    if (Slot <> Me.Stats.CurrentWeapon) and (FWeaponTimer <= 0) then
+    Slot := BotWeaponChoice(S.Stats, Dist);
+    if (Slot <> S.Stats.CurrentWeapon) and (FWeaponTimer <= 0) then
     begin
       FWeaponRequest := Slot;
       FWeaponTimer := 2;
@@ -613,14 +860,14 @@ begin
       Forward := -1;
     Side := FStrafeDir;
     { Not into walls, drops or lava: the other side, else stand }
-    if SafeStep(World, Me, YawOfMove, 64) < 0.5 then
+    if SafeStep(S, YawOfMove, 64) < 0.5 then
     begin
       FStrafeDir := -FStrafeDir;
       Side := FStrafeDir;
-      if SafeStep(World, Me, YawOfMove, 64) < 0.5 then
+      if SafeStep(S, YawOfMove, 64) < 0.5 then
       begin
         Side := 0;
-        if SafeStep(World, Me, YawOfMove, 64) < 0.5 then
+        if SafeStep(S, YawOfMove, 64) < 0.5 then
           Forward := 0;
       end;
     end;
@@ -632,25 +879,23 @@ begin
     begin
       { Where the enemy went out of sight }
       FGoalText := 'last seen';
-      MoveTo(World, Me, FLastSeenPos, Dt);
-      Flat := FLastSeenPos - Me.PM.Origin;
+      MoveTo(S, FLastSeenPos, Dt);
+      Flat := FLastSeenPos - S.Origin;
       if Sqr(Flat.X) + Sqr(Flat.Y) < Sqr(48) then
         FLastSeenTime := 0;
     end else
-    if (FGoalItem >= 0) and (FGoalItem < World.Pickups.Count) and
-       not World.Pickups[FGoalItem].Collected and (World.Pickups[FGoalItem].Def <> nil) then
+    if (FGoalItem >= 0) and S.FindItem(FGoalItem, Goal) then
     begin
-      Pick := World.Pickups[FGoalItem];
-      FGoalText := Pick.Def^.ClassName;
-      MoveTo(World, Me, CgeToQuake(Pick.Origin), Dt);
+      FGoalText := Goal.Def^.ClassName;
+      MoveTo(S, Goal.Pos, Dt);
     end else
     begin
       FGoalItem := -1;
       FGoalText := 'wander';
-      Wander(World, Me, Dt);
+      Wander(S, Dt);
     end;
     { A goal over a drop or lava is given up }
-    if (FGoalText <> 'wander') and (Forward > 0) and (SafeStep(World, Me, Yaw, 64) <= 0) then
+    if (FGoalText <> 'wander') and (Forward > 0) and (SafeStep(S, Yaw, 64) <= 0) then
     begin
       Forward := 0;
       SkipGoal;
@@ -664,7 +909,7 @@ begin
   FStuckTimer := FStuckTimer - Dt;
   if FStuckTimer <= 0 then
   begin
-    Flat := Me.PM.Origin - FStuckPos;
+    Flat := S.Origin - FStuckPos;
     if Moving and (Sqr(Flat.X) + Sqr(Flat.Y) < Sqr(16)) then
     begin
       Inc(FStuckCount);
@@ -675,7 +920,7 @@ begin
       FStrafeDir := -FStrafeDir;
       SkipGoal;
     end;
-    FStuckPos := Me.PM.Origin;
+    FStuckPos := S.Origin;
     FStuckTimer := 0.5;
   end;
   if FJumpTimer > 0 then
@@ -695,27 +940,19 @@ begin
   FWeaponRequest := 0;
 end;
 
-function TQuakeBot.Describe(const World: TQuakeWorld; const Me: TQuakePlayer): String;
+function TQuakeBot.Describe: String;
 var
   Enemy: String;
-  Health, Weapon: Integer;
 begin
   if not FEnemyVisible then
     Enemy := 'none'
   else
-  if FEnemyPlayer <> 0 then
-    Enemy := Format('Player %d (in sight %.1f s)', [FEnemyPlayer, FEnemySeen], DefaultFormatSettings)
+  if FEnemyIsPlayer then
+    Enemy := Format('Player %d (in sight %.1f s)', [Integer(FEnemyId), FEnemySeen], DefaultFormatSettings)
   else
     Enemy := Format('a monster (in sight %.1f s)', [FEnemySeen], DefaultFormatSettings);
-  Health := 0;
-  Weapon := 0;
-  if Me <> nil then
-  begin
-    Health := Me.Stats.Health;
-    Weapon := Me.Stats.CurrentWeapon;
-  end;
   Result := Format('skill %d, health %d, weapon %d, enemy %s, goal %s, shots %d, stuck %d',
-    [FSkill, Health, Weapon, Enemy, FGoalText, FShots, FStuckCount]);
+    [FSkill, FLastHealth, FWeapon, Enemy, FGoalText, FShots, FStuckCount]);
 end;
 
 end.

@@ -113,6 +113,10 @@ const
   UOldFrame = 8192;
   ULerp = 16384;
   URemove = $8000;
+  { Bits past 16: sent in a byte after the bits word when the entity
+    number's top bit (NumberMoreBits) says so }
+  USolid = $10000;
+  NumberMoreBits = $8000;
 
 type
   TNetUserCmd = record
@@ -138,6 +142,10 @@ type
     Angles: TVector3;
     { The model's size (the remaster's scale; 0 = 1) }
     Scale: Single;
+    { The box that stops players (Quake 2's solid: SOLID_BBOX entities),
+      relative to Origin; both zero = not solid. A joining client's
+      prediction clips against them (CL_ClipMoveToEntities). }
+    SolidMins, SolidMaxs: TVector3;
   end;
   TNetEntityStates = array of TNetEntityState;
 
@@ -628,7 +636,8 @@ begin
     (A.Lerp = B.Lerp) and (A.Skin = B.Skin) and
     (A.Effects = B.Effects) and (A.RenderFx = B.RenderFx) and
 TVector3.PerfectlyEquals(A.Origin, B.Origin) and TVector3.PerfectlyEquals(A.Angles, B.Angles) and
-    (A.Scale = B.Scale);
+    (A.Scale = B.Scale) and TVector3.PerfectlyEquals(A.SolidMins, B.SolidMins) and
+    TVector3.PerfectlyEquals(A.SolidMaxs, B.SolidMaxs);
 end;
 
 function PlayerStatesEqual(const A, B: TNetPlayerState): Boolean;
@@ -715,7 +724,7 @@ end;
 procedure WriteDeltaEntity(const Msg: TNetMessage; const From, ToState: TNetEntityState;
   const Force: Boolean);
 var
-  Bits: Word;
+  Bits: Cardinal;
 begin
   Bits := 0;
   if ToState.Origin.X <> From.Origin.X then Bits := Bits or UOrigin1;
@@ -733,10 +742,21 @@ begin
   if ToState.Scale <> From.Scale then Bits := Bits or UScale;
   if ToState.OldFrame <> From.OldFrame then Bits := Bits or UOldFrame;
   if ToState.Lerp <> From.Lerp then Bits := Bits or ULerp;
+  if not (TVector3.PerfectlyEquals(ToState.SolidMins, From.SolidMins) and
+     TVector3.PerfectlyEquals(ToState.SolidMaxs, From.SolidMaxs)) then
+    Bits := Bits or USolid;
   if (Bits = 0) and not Force then
     Exit;
-  Msg.WriteWord(ToState.Number);
-  Msg.WriteWord(Bits);
+  if Bits > $FFFF then
+  begin
+    Msg.WriteWord(ToState.Number or NumberMoreBits);
+    Msg.WriteWord(Bits and $FFFF);
+    Msg.WriteByte(Bits shr 16);
+  end else
+  begin
+    Msg.WriteWord(ToState.Number);
+    Msg.WriteWord(Bits);
+  end;
   if (Bits and UModel) <> 0 then Msg.WriteWord(ToState.ModelIndex);
   if (Bits and UModel2) <> 0 then Msg.WriteWord(ToState.ModelIndex2);
   if (Bits and UFrame) <> 0 then Msg.WriteWord(ToState.Frame);
@@ -752,10 +772,15 @@ begin
   if (Bits and UAngle1) <> 0 then Msg.WriteAngle16(ToState.Angles.X);
   if (Bits and UAngle2) <> 0 then Msg.WriteAngle16(ToState.Angles.Y);
   if (Bits and UAngle3) <> 0 then Msg.WriteAngle16(ToState.Angles.Z);
+  if (Bits and USolid) <> 0 then
+  begin
+    Msg.WriteVector(ToState.SolidMins);
+    Msg.WriteVector(ToState.SolidMaxs);
+  end;
 end;
 
 function ReadDeltaEntity(const Msg: TNetMessage; const From: TNetEntityState;
-  const Number: Integer; const Bits: Word): TNetEntityState;
+  const Number: Integer; const Bits: Cardinal): TNetEntityState;
 begin
   Result := From;
   Result.Number := Number;
@@ -774,6 +799,11 @@ begin
   if (Bits and UAngle1) <> 0 then Result.Angles.X := Msg.ReadAngle16;
   if (Bits and UAngle2) <> 0 then Result.Angles.Y := Msg.ReadAngle16;
   if (Bits and UAngle3) <> 0 then Result.Angles.Z := Msg.ReadAngle16;
+  if (Bits and USolid) <> 0 then
+  begin
+    Result.SolidMins := Msg.ReadVector;
+    Result.SolidMaxs := Msg.ReadVector;
+  end;
 end;
 
 procedure WritePacketEntities(const Msg: TNetMessage; const OldStates, NewStates: TNetEntityStates);
@@ -819,7 +849,8 @@ function ReadPacketEntities(const Msg: TNetMessage; const OldStates: TNetEntityS
   out NewStates: TNetEntityStates): Boolean;
 var
   Count, OldIndex, Num, LastNum: Integer;
-  Bits: Word;
+  Bits: Cardinal;
+  MoreBits: Boolean;
 
   procedure Add(const S: TNetEntityState);
   begin
@@ -841,11 +872,15 @@ begin
       Exit;
     if Num = 0 then
       Break;
+    MoreBits := (Num and NumberMoreBits) <> 0;
+    Num := Num and not NumberMoreBits;
     { Numbers come in increasing order }
     if (Num <= LastNum) or (Num >= MaxNetEntities) then
       Exit;
     LastNum := Num;
     Bits := Msg.ReadWord;
+    if MoreBits then
+      Bits := Bits or (Cardinal(Msg.ReadByte) shl 16);
     while (OldIndex < Length(OldStates)) and (OldStates[OldIndex].Number < Num) do
     begin
       Add(OldStates[OldIndex]);

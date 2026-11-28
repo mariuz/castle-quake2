@@ -3693,6 +3693,12 @@ begin
     'bots: rockets at range, the railgun close by');
   Stats.Ammo[atSlugs] := 0;
   Check(BotWeaponChoice(Stats, 100) = 1, 'bots: the blaster when nothing else may fire');
+  { A bot playing from snapshots knows items by their models }
+  Check((ItemDefOfModel(FindItemDef('weapon_rocketlauncher')^.Model) <> nil) and
+    (ItemDefOfModel(FindItemDef('weapon_rocketlauncher')^.Model)^.Category = icWeapon) and
+    (ItemDefOfModel(FindItemDef('item_armor_body')^.Model)^.Category = icArmor) and
+    (ItemDefOfModel('models/monsters/soldier/tris.md2') = nil) and (ItemDefOfModel('') = nil),
+    'bots: items known by the models snapshots show');
   { Items: what it lacks }
   Stats.Health := 100;
   Stats.MaxHealth := 100;
@@ -3710,7 +3716,7 @@ var
   Msg: TNetMessage;
   A, B: TVector3;
   Cmd0, Cmd1, Cmd2: TNetUserCmd;
-  Old, New, Got: TNetEntityStates;
+  Old, New, Got, SOld, SNew: TNetEntityStates;
   P0, P1, P2: TNetPlayerState;
   Loop: TNetLoopback;
   Data: TBytes;
@@ -3864,6 +3870,23 @@ begin
     WritePacketEntities(Msg, New, nil);
     Reread(Msg.ToBytes);
     Check(ReadPacketEntities(Msg, New, Got) and (Length(Got) = 0), 'Net: all removed');
+
+    { Solid boxes (players, barrels) go past the 16 bits: the number's top
+      bit says another byte of bits follows }
+    SOld := [Ent(2, 1, 0, 100)];
+    SNew := [Ent(2, 1, 0, 100), Ent(700, 3, 0, 50)];
+    SNew[0].SolidMins := Vector3(-16, -16, -24);
+    SNew[0].SolidMaxs := Vector3(16, 16, 32);
+    SNew[1].SolidMins := Vector3(-12.5, -10, 0);
+    SNew[1].SolidMaxs := Vector3(11, 10.25, 40);
+    Msg.Clear;
+    WritePacketEntities(Msg, SOld, SNew);
+    Reread(Msg.ToBytes);
+    Check(ReadPacketEntities(Msg, SOld, Got) and (Length(Got) = 2) and EntityStatesEqual(Got[0], SNew[0]) and
+      EntityStatesEqual(Got[1], SNew[1]) and (Got[1].Number = 700), 'Net: solid boxes after the delta');
+    Msg.Clear;
+    WritePacketEntities(Msg, SNew, SNew);
+    CheckEquals(2, Msg.Size, 'Net: an unchanged solid box is not sent again');
 
     { Player state: stats by bit }
     P0 := Default(TNetPlayerState);

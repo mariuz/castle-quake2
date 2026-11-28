@@ -6,7 +6,8 @@
   Keys: map, skill (0..3), touch (1), fps (1), gamma, demo (a demo script;
   it runs as an autotest on the map, demo1 by default, and quits), host
   (a name: other pages join this game, "+set port 27910 +set hostname"),
-  connect (the host page's name: "+connect"), deathmatch, bots; scale
+  connect (the host page's name: "+connect"), deathmatch, bots, botplay (a
+  bot plays this game's player: "+set botplay <skill>"); scale
   and fullres are the page's (web/page.html), not arguments. Unknown
   keys are returned in Ignored. Pure string code, so the unit tests check
   it on the desktop. }
@@ -123,7 +124,7 @@ begin
         else
           Args.Add(Value);
       end else
-      if (Key = 'deathmatch') or (Key = 'bots') then
+      if (Key = 'deathmatch') or (Key = 'bots') or (Key = 'botplay') then
       begin
         Args.Add('+set');
         Args.Add(Key);

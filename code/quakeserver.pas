@@ -473,6 +473,19 @@ var
     Append(S);
   end;
 
+  { The entity appended after Before stops players inside this box (Quake
+    coordinates, any two corners) }
+  procedure SetSolid(const Before: Integer; const A, B: TVector3);
+  var
+    Org: TVector3;
+  begin
+    if Count <= Before then
+      Exit;
+    Org := F.Entities[Count - 1].Origin;
+    F.Entities[Count - 1].SolidMins := Vector3(Min(A.X, B.X), Min(A.Y, B.Y), Min(A.Z, B.Z)) - Org;
+    F.Entities[Count - 1].SolidMaxs := Vector3(Max(A.X, B.X), Max(A.Y, B.Y), Max(A.Z, B.Z)) - Org;
+  end;
+
   function BoxOf(const T: TCastleTransform): TBox3D;
   begin
     Result := T.BoundingBox;
@@ -517,6 +530,8 @@ var
       S.Origin := Org;
       S.Angles := Vector3(0, QuantizeAngle(RadToDeg(ArcTan2(-P.Dir.Z, P.Dir.X))), 0);
       S.Scale := 1;
+      S.SolidMins := P.PM.BoxMins;
+      S.SolidMaxs := P.PM.BoxMaxs;
       Append(S);
     end;
   end;
@@ -546,13 +561,27 @@ begin
           0, 0, 0, 0);
     for Monster in FWorld.Monsters do
       if not Monster.Dormant then
+      begin
+        I := Count;
         AddModel(Monster, Monster.Transform, Monster.Model, 0,
           Iff(IRGogglesOn and Monster.IsAlive, NetRfIrVisible, 0));
+        { Live monsters stop players (WorldTrace's box) }
+        if Monster.IsAlive and not Monster.Gibbed then
+          SetSolid(I, Monster.Origin + Monster.BoxMins, Monster.Origin + Monster.ShotBoxMaxs);
+      end;
     for Pickup in FWorld.Pickups do
       if not Pickup.Collected then
         AddModel(Pickup, Pickup.Transform, Pickup.Model, NetEfRotate);
     for Prop in FWorld.Props do
+    begin
+      I := Count;
       AddModel(Prop, Prop.Transform, Prop.Model, 0);
+      { Barrels and rotating lights stop players (WorldTrace's box) }
+      if (Prop.Kind in [pkExplobox, pkRotatingLight]) and not Prop.Destroyed and
+         (Prop.Transform <> nil) and not Prop.Transform.BoundingBox.IsEmpty then
+        SetSolid(I, CgeToQuake(Prop.Transform.BoundingBox.Data[0]),
+          CgeToQuake(Prop.Transform.BoundingBox.Data[1]));
+    end;
     for Proj in FWorld.Projectiles do
       if Proj.Model <> nil then
         AddModel(Proj, Proj.Transform, Proj.Model, ProjectileEffects(Proj.Kind))
@@ -591,7 +620,7 @@ begin
   if C.PlacedSequence = C.LastSequence then
     F.Player.PmFlags := F.Player.PmFlags or PmfTeleport;
   { Turned by the world and not yet seen: the client takes these angles }
-  if (not C.Local) and (C.Ack < C.AimFrame) then
+  if (not C.Local) and ((C.Ack < C.AimFrame) or (C.Player.ViewTurns <> C.SeenTurns)) then
     F.Player.PmFlags := F.Player.PmFlags or PmfTeleport;
   Angles := Vector3(-RadToDeg(ArcSin(EnsureRange(C.Player.Dir.Y, -1, 1))),
     RadToDeg(ArcTan2(-C.Player.Dir.Z, C.Player.Dir.X)), 0);

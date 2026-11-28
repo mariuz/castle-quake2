@@ -210,6 +210,11 @@ type
       weapon's frame from the host (UpdateClientView) }
     FClientOnly: Boolean;
     FClientGunFrame: Integer;
+    { Join mode: the solid boxes of the last snapshot's entities (other
+      players, barrels, monsters; Quake coordinates, Mins then Maxs);
+      traces with CONTENTS_MONSTER (the view's prediction, its bot) clip
+      against them, like CL_ClipMoveToEntities }
+    FClientSolids: array of TVector3;
     { Death message instead of the generic one (target_changelevel in
       deathmatch: "found a way out") }
     FObituaryText: String;
@@ -636,6 +641,9 @@ type
     { A joining client's world: maps load only their brush entities (the
       host runs the game); set before LoadMap }
     property ClientOnly: Boolean read FClientOnly write FClientOnly;
+    { Join mode: the solid boxes seen in the last snapshot (Quake
+      coordinates: mins, maxs, mins, maxs ...), for the view's prediction }
+    procedure SetClientSolids(const Boxes: array of TVector3);
     { Join mode: the view weapon of the weapon the host's snapshots name }
     procedure ShowClientWeapon(const Slot: Integer);
     { Join mode, every frame instead of Update: light styles, the sky,
@@ -1705,6 +1713,7 @@ var
   Lo, Hi, A, B, Org, BMin, BMax: TVector3;
   Box: TBox3D;
   T: TQuakeTrace;
+  I: Integer;
 
   function Overlaps(const BMins, BMaxs: TVector3): Boolean;
   begin
@@ -1830,6 +1839,25 @@ begin
           end;
         end;
       end;
+  { A joining game: the snapshot's solid entities }
+  if (Mask and CONTENTS_MONSTER) <> 0 then
+    for I := 0 to Length(FClientSolids) div 2 - 1 do
+      if Overlaps(FClientSolids[2 * I], FClientSolids[2 * I + 1]) then
+      begin
+        T := BoxTraceAgainstBox(Start, Stop, Mins, Maxs, FClientSolids[2 * I], FClientSolids[2 * I + 1],
+          CONTENTS_MONSTER);
+        if T.Hit then
+          CombineTrace(Result, T);
+      end;
+end;
+
+procedure TQuakeWorld.SetClientSolids(const Boxes: array of TVector3);
+var
+  I: Integer;
+begin
+  SetLength(FClientSolids, Length(Boxes));
+  for I := 0 to High(Boxes) do
+    FClientSolids[I] := Boxes[I];
 end;
 
 end.

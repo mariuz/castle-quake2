@@ -325,6 +325,25 @@ jobs:
           grep -q 'Host map "demo1" (deathmatch 1' $L && [ "$(grep -c 'Join: host 127.0.0.1:27999 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && [ "$(grep 'Join:' $L | grep -o 'origin [-0-9. ]*' | sort -u | wc -l)" = 2 ] && ! grep -q Exception $L || { echo "::error::Joining a host over UDP (see join.log)"; exit 1; }
           L=test_output/host.log
           grep -q "Remote client 127.0.0.1:[0-9]* is player 2" $L && grep -q "Remote player 2 at" $L && grep -q "left (goodbye)" $L && grep -q "Host: 0 remote clients" $L && ! grep -q Exception $L || { echo "::error::Hosting a remote client over UDP (see host.log)"; exit 1; }
+          # Bots from snapshots (E.4 step 3): botplay plays the view's player and "addbot 3 snap" a test client, both
+          # reading only their clients' snapshots (players, items, solid boxes) and the map's brushes; they fight
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set botplay 3 --autotest demo1 test_output/botsnap --demo 'W:1,O:addbot 3 snap,O:clientgoto 1 -1296 1264 160,G:-1168 1264 160,W:10,V,W:10,V,Q' > test_output/botsnap.log 2>&1
+          L=test_output/botsnap.log
+          grep -E "View bot|Bot 1:|Broadcast" $L
+          grep -q "View bot on: skill 3, from snapshots" $L && grep -q "Bot 1 added: player 2, skill 3, from snapshots" $L && grep -qE "View bot: .*, shots [1-9]" $L && grep -qE "Bot 1: .*, shots [1-9]" $L && grep -qE "Player [12] hurt by Player [12]" $L && grep -qE "Broadcast: Player [12] was killed by Player [12]" $L && ! grep -q Exception $L || { echo "::error::Bots from snapshots (see botsnap.log)"; exit 1; }
+          # A bot in each game over UDP: the host puts the joiner next to its player (playergoto); the joiner's bot sees
+          # the host's player in its snapshots, they fight, and its prediction (other players and barrels are solid in
+          # the snapshots) stays within 1/8
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set botplay 3 +set ip 127.0.0.1 +set port 27998 --autotest demo1 test_output/bothost --demo 'W:6,G:-1168 1264 160,O:playergoto 2 -1296 1264 160,W:15,V,W:15,V,W:4,Q' > test_output/bothost.log 2>&1 &
+          HOSTPID=$!
+          sleep 2
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set botplay 3 +set ip 127.0.0.1 +connect 127.0.0.1:27998 --autotest demo1 test_output/botjoin --demo 'W:19,V,W:15,V,Q' > test_output/botjoin.log 2>&1
+          wait $HOSTPID
+          grep -hE "Net: (View bot|Player 2 placed)|View bot:|Join:|Broadcast" test_output/bothost.log test_output/botjoin.log
+          L=test_output/botjoin.log
+          [ "$(grep -c 'Join: host 127.0.0.1:27998 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && grep -q "View bot on: skill 3, from snapshots" $L && grep -qE "View bot: .*, shots [1-9]" $L && ! grep -q Exception $L || { echo "::error::A bot in a joining game (see botjoin.log)"; exit 1; }
+          L=test_output/bothost.log
+          grep -q "Player 2 placed at" $L && grep -qE "Player [12] hurt by Player [12]" $L && grep -qE "Broadcast: Player [12] was killed by Player [12]" $L && ! grep -q Exception $L || { echo "::error::Bots fighting over UDP (see bothost.log)"; exit 1; }
           # func_door_secret2 (the mission pack's, in the remaster): used by its targetname, it slides away in two moves; OPEN_ONCE stays open, the other closes after its wait (2 s)
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/sec2 --demo 'W:1,Y,O:notarget,O:spawn func_door_secret2 targetname sd2 spawnflags 1 angle 90 origin "60 -400 24" mins "-32 -8 -24" maxs "32 8 40",O:spawn func_door_secret2 targetname sd3 wait 2 angle 0 origin "200 -400 24" mins "-8 -32 -24" maxs "8 32 40",W:0.5,E:sd2,E:sd3,W:0.5,V,W:3.5,V,W:6,V,Q' > test_output/sec2.log 2>&1
           [ "$(grep -c 'func_door_secret2  tex frame [0-9]* state 2 progress 2.00' test_output/sec2.log)" = 3 ] && grep -q 'Mover 13 func_door_secret2  tex frame [0-9]* state 0 progress 0.00' test_output/sec2.log && ! grep -q Exception test_output/sec2.log || { echo "::error::func_door_secret2 (see sec2.log)"; exit 1; }

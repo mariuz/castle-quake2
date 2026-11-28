@@ -33,6 +33,9 @@ type
     Fire, Jump: Boolean;
     { Owned; nil for a test client driven by clientinput }
     Bot: TQuakeBot;
+    { What the bot reads: the server's world, or the client's snapshots
+      (addbot <skill> snap) }
+    Senses: TBotSenses;
     destructor Destroy; override;
   end;
 
@@ -95,6 +98,9 @@ type
     { Test clients (addclient): more players on the server, each with a
       loopback channel and a client of its own, held inputs (clientinput) }
     FTestClients: specialize TObjectList<TTestClient>;
+    FViewBot: TQuakeBot;
+    FViewSenses: TClientBotSenses;
+    FViewBotFire: Boolean;
     { E.4: remote clients of this game over a packet link, or the link to
       the host this view joined (then the world is ClientOnly and doesn't
       tick: everything comes in snapshots) }
@@ -167,6 +173,15 @@ type
     procedure TestClientCommand(const Cmd, Args: String);
     { +set bots N }
     procedure AddStartBots;
+    { botplay: a bot plays the view's player (TClientBotSenses) }
+    procedure StartViewBot;
+    procedure BotPlayCommand(const Args: String);
+    procedure UpdateViewBot(const SecondsPassed: Single);
+    { playergoto <player> <x> <y> <z>: any client's player (a remote one
+      too) at a Quake origin (tests) }
+    procedure PlayerGotoCommand(const Args: String);
+    { Join mode: the snapshot's other players are solid for prediction }
+    procedure SetClientSolids;
     { E.4: other instances join this game (+set port, host) or this one
       joins another's (+connect, connect) }
     procedure StartHosting(const Port: Integer);
@@ -652,6 +667,7 @@ begin
     end;
     StartJoining(NetConnectTo);
     NetConnectTo := '';
+    StartViewBot;
   end else
   if FAutoTestMap <> '' then
   begin
@@ -870,6 +886,71 @@ begin
   for I := 1 to StartBots do
     TestClientCommand('addbot', '');
   StartBots := 0;
+  StartViewBot;
+end;
+
+procedure TViewPlay.StartViewBot;
+begin
+  { +set botplay N }
+  if StartBotPlay >= 0 then
+    BotPlayCommand(IntToStr(StartBotPlay));
+  StartBotPlay := -1;
+end;
+
+procedure TViewPlay.BotPlayCommand(const Args: String);
+var
+  A: String;
+begin
+  { botplay [skill 0..3 | off]: a bot plays the view's player from the
+    client's snapshots (a joining game too) }
+  A := Trim(Args);
+  if SameText(A, 'off') or SameText(A, '-1') then
+  begin
+    FreeAndNil(FViewBot);
+    FViewBotFire := False;
+    Console.Print('The view plays itself');
+    WritelnLog('Net', 'View bot off');
+    Exit;
+  end;
+  FreeAndNil(FViewBot);
+  if FViewSenses = nil then
+    FViewSenses := TClientBotSenses.Create;
+  FViewBot := TQuakeBot.Create(0, StrToIntDef(A, GameSkill), 0);
+  Console.Print(Format('A bot (skill %d) plays this view', [FViewBot.Skill]));
+  WritelnLog('Net', 'View bot on: skill %d, from snapshots', [FViewBot.Skill]);
+end;
+
+procedure TViewPlay.UpdateViewBot(const SecondsPassed: Single);
+var
+  Dir: TVector3;
+  Slot: Integer;
+  Ignore: TObject;
+  P: TQuakePlayer;
+begin
+  FViewBotFire := False;
+  if Console.IsOpen or Menu.Exists or FIntermission or EditorOpen then
+    Exit;
+  { It turns from where the view looks now (the server may have turned it:
+    spawns, teleports) }
+  Dir := CgeToQuake(PlayerMovement.AimDirection);
+  FViewBot.Yaw := RadToDeg(ArcTan2(Dir.Y, Dir.X));
+  FViewBot.Pitch := RadToDeg(ArcSin(EnsureRange(Dir.Z, -1, 1)));
+  { The local player's box in this world is the view's own }
+  Ignore := nil;
+  for P in FWorld.Players do
+    if P.Local then
+      Ignore := P.PM;
+  FViewSenses.Fill(FWorld, FClient, PlayerMovement.PM, Ignore);
+  FViewBot.Think(FViewSenses, SecondsPassed);
+  FViewBotFire := FViewBot.Fire;
+  if not FViewSenses.Ready or FViewSenses.Dead then
+    Exit;
+  SetLook(FViewBot.Yaw, -FViewBot.Pitch);
+  PlayerMovement.InputForward := FViewBot.Forward;
+  PlayerMovement.InputSide := FViewBot.Side;
+  PlayerMovement.InputJump := FViewBot.Jump;
+  if FViewBot.TakeWeaponRequest(Slot) then
+    DoSelectWeapon(Slot);
 end;
 
 function TViewPlay.RenderScale: Integer;
@@ -1017,6 +1098,8 @@ begin
       FTestClients.Delete(0);
     end;
   FreeAndNil(FTestClients);
+  FreeAndNil(FViewBot);
+  FreeAndNil(FViewSenses);
   FreeAndNil(FNet);
   { The world references design components, which are freed by inherited Stop }
   FreeAndNil(FWorld);
@@ -1116,6 +1199,8 @@ begin
     PlayerMovement.InputJump := True;
   if FDemoInCrouch then
     PlayerMovement.InputCrouch := True;
+  if FViewBot <> nil then
+    UpdateViewBot(SecondsPassed);
   PlayerMovement.Suspended := FWorld.Dead or FIntermission;
 end;
 
@@ -2413,7 +2498,7 @@ begin
   FWorld.UpdateFrame(SecondsPassed);
   RunTicks(SecondsPassed);
   { Hold to fire (left mouse / Ctrl) }
-  Firing := FDemoFireHeld or FDemoInFire;
+  Firing := FDemoFireHeld or FDemoInFire or FViewBotFire;
   if not Console.IsOpen and not Menu.Exists then
     { With touch controls every touch is a "left button": fire only by FIRE }
     Firing := Firing or Container.Pressed[Settings.Keys[qaFire]] or
@@ -2474,6 +2559,67 @@ begin
   FClient.Predict(Input, PM);
 end;
 
+procedure TViewPlay.PlayerGotoCommand(const Args: String);
+var
+  Words: TStringList;
+  I, N: Integer;
+  C: TServerClient;
+begin
+  Words := SplitArgs(Args);
+  try
+    if (Words.Count < 4) or (FJoinBridge <> nil) then
+    begin
+      Console.Print('Usage: playergoto <player> <x> <y> <z> (on the hosting game)');
+      Exit;
+    end;
+    N := StrToIntDef(Words[0], 0);
+    for I := 0 to FServer.ClientCount - 1 do
+    begin
+      C := FServer.Clients[I];
+      if (C.Player.Number <> N) or (C.PM = nil) then
+        Continue;
+      if C.Local then
+      begin
+        Console.Print('The view''s own player: use the G demo action');
+        Exit;
+      end;
+      C.PM.Origin := Vector3(StrToFloatDef(Words[1], 0, DefaultFormatSettings),
+        StrToFloatDef(Words[2], 0, DefaultFormatSettings), StrToFloatDef(Words[3], 0, DefaultFormatSettings));
+      C.PM.ResetState;
+      C.Player.Pos := QuakeToCge(C.PM.Origin + Vector3(0, 0, C.PM.ViewHeight));
+      { Like a teleport: the snapshots say so until the client has seen
+        one (no prediction error for it), and it takes their view }
+      Inc(C.Player.ViewTurns);
+      WritelnLog('Net', 'Player %d placed at %s', [N, C.PM.Origin.ToString]);
+      Exit;
+    end;
+    Console.Print('No player ' + Words[0]);
+  finally
+    Words.Free;
+  end;
+end;
+
+procedure TViewPlay.SetClientSolids;
+var
+  Boxes: array of TVector3;
+  S: TNetEntityState;
+  N: Integer;
+begin
+  Boxes := nil;
+  N := 0;
+  if FClient.Frame.Valid then
+    for S in FClient.Frame.Entities do
+      if not (TVector3.PerfectlyEquals(S.SolidMins, TVector3.Zero) and
+         TVector3.PerfectlyEquals(S.SolidMaxs, TVector3.Zero)) then
+      begin
+        SetLength(Boxes, N + 2);
+        Boxes[N] := S.Origin + S.SolidMins;
+        Boxes[N + 1] := S.Origin + S.SolidMaxs;
+        Inc(N, 2);
+      end;
+  FWorld.SetClientSolids(Boxes);
+end;
+
 procedure TViewPlay.MoveAndSend(const Attack: Boolean; const SecondsPassed: Single);
 var
   Alive: Boolean;
@@ -2496,6 +2642,7 @@ begin
       FJoinLastHealth := FClient.Frame.Player.Stats[StatHealth];
     end;
     FWorld.UpdateClientView(SecondsPassed, FClient.Frame.Player.GunFrame);
+    SetClientSolids;
     Alive := FClient.Frame.Valid and (FClient.Frame.Player.Stats[StatHealth] > 0) and
       not PlayerMovement.Suspended;
     FPredictValid := Alive and PlayerMovement.MoveNow(SecondsPassed);
@@ -2527,6 +2674,7 @@ end;
 destructor TTestClient.Destroy;
 begin
   FreeAndNil(Bot);
+  FreeAndNil(Senses);
   FreeAndNil(Client);
   FreeAndNil(PM);
   FreeAndNil(Net);
@@ -2544,9 +2692,13 @@ begin
     T.Client.ReadPackets;
     if (T.Bot <> nil) and (T.Server <> nil) then
     begin
-      { The bot decides from the server's world; its command goes through
-        the channel like a person's }
-      T.Bot.Think(FWorld, T.Server.Player, SecondsPassed);
+      { The bot decides from the server's world or its client's snapshots;
+        its command goes through the channel like a person's }
+      if T.Senses is TClientBotSenses then
+        TClientBotSenses(T.Senses).Fill(FWorld, T.Client, T.PM, T.Server.PM)
+      else
+        TWorldBotSenses(T.Senses).Fill(FWorld, T.Server.Player);
+      T.Bot.Think(T.Senses, SecondsPassed);
       T.Forward := T.Bot.Forward;
       T.Side := T.Bot.Side;
       T.Yaw := T.Bot.Yaw;
@@ -2594,13 +2746,20 @@ begin
       FTestClients.Add(T);
       if Cmd = 'addbot' then
       begin
-        { addbot [skill 0..3] (default: the game's skill) }
+        { addbot [skill 0..3] [snap] (default: the game's skill; snap: it
+          plays from its client's snapshots, like botplay) }
         N := GameSkill;
         if Words.Count > 0 then
           N := StrToIntDef(Words[0], GameSkill);
         T.Bot := TQuakeBot.Create(T.Server.Player.Number, N, T.Yaw);
+        if (Words.Count > 1) and SameText(Words[1], 'snap') then
+          T.Senses := TClientBotSenses.Create
+        else
+          T.Senses := TWorldBotSenses.Create;
         Console.Print(Format('Bot %d added (player %d, skill %d)', [FTestClients.Count, T.Server.Player.Number, T.Bot.Skill]));
-        WritelnLog('Net', 'Bot %d added: player %d, skill %d', [FTestClients.Count, T.Server.Player.Number, T.Bot.Skill]);
+        WritelnLog('Net', 'Bot %d added: player %d, skill %d, from %s',
+          [FTestClients.Count, T.Server.Player.Number, T.Bot.Skill,
+           Iff(T.Senses is TClientBotSenses, 'snapshots', 'the world')]);
         Exit;
       end;
       Console.Print(Format('Client %d added (player %d)', [FTestClients.Count, T.Server.Player.Number]));
@@ -2665,6 +2824,8 @@ begin
   for S in FClient.Frame.Entities do
     if S.Number <= MaxNetClients then
       Inc(Seen);
+  if FViewBot <> nil then
+    WritelnLog('Demo', 'View bot: %s', [FViewBot.Describe]);
   if FJoinBridge <> nil then
   begin
     { Join mode: the local server is idle; what came from the host }
@@ -2715,7 +2876,7 @@ begin
       [I + 1, T.Server.Player.Number, T.Server.PM.Origin.ToString, T.Server.Player.Stats.Health,
        T.Client.FramesReceived, T.Client.BadFrames, Length(F.Entities), Seen]);
     if T.Bot <> nil then
-      WritelnLog('Demo', 'Bot %d: %s', [I + 1, T.Bot.Describe(FWorld, T.Server.Player)]);
+      WritelnLog('Demo', 'Bot %d: %s', [I + 1, T.Bot.Describe]);
   end;
 end;
 
@@ -2950,6 +3111,12 @@ begin
   else
   if (Cmd = 'addclient') or (Cmd = 'addbot') or (Cmd = 'clientinput') or (Cmd = 'removeclient') or (Cmd = 'clientgoto') then
     TestClientCommand(Cmd, Args)
+  else
+  if Cmd = 'botplay' then
+    BotPlayCommand(Args)
+  else
+  if Cmd = 'playergoto' then
+    PlayerGotoCommand(Args)
   else
   if Cmd = 'host' then
   begin
