@@ -303,7 +303,8 @@ jobs:
           [ "$(grep -c 'picked up weapon_shotgun (weapons stay)' $L)" = 1 ] && grep -q "item_armor_shard respawned" $L && [ "$(grep -c 'picked up item_armor_shard' $L)" = 2 ] && ! grep -q Exception $L || { echo "::error::Deathmatch items (see dmitems.log)"; exit 1; }
           # Bots (E.3): two skill-3 bots from +set bots, put next to each other (the view's player has notarget),
           # hurt each other until one dies (a bot's shot or a barrel it hit) and it respawns at a deathmatch spot
-          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set bots 2 --autotest demo1 test_output/bots --demo 'W:1,O:notarget,G:-1000 1500 160,O:clientgoto 1 -1168 1264 160,O:clientgoto 2 -1296 1264 160,W:10,V,W:10,V,W:10,V,Q' > test_output/bots.log 2>&1
+          # (60 s: the first death usually comes within 10-20 s, once not within 30)
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set bots 2 --autotest demo1 test_output/bots --demo 'W:1,O:notarget,G:-1000 1500 160,O:clientgoto 1 -1168 1264 160,O:clientgoto 2 -1296 1264 160,W:10,V,W:10,V,W:10,V,W:10,V,W:10,V,W:10,V,Q' > test_output/bots.log 2>&1
           L=test_output/bots.log
           grep -E "Bot [0-9]|Broadcast|spawns at" $L
           [ "$(grep -c 'Bot [12] added' $L)" = 2 ] && [ "$(grep -c 'hurt by Player [23]' $L)" -ge 2 ] && grep -qE "Broadcast: Player [23] (was killed by Player [23]|killed themselves)" $L && [ "$(grep -cE 'Player [23] spawns at' $L)" -ge 3 ] && ! grep -q "hurt by Player 1" $L && ! grep -q Exception $L || { echo "::error::Bots fighting (see bots.log)"; exit 1; }
