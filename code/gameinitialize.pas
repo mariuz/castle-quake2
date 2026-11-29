@@ -11,7 +11,7 @@ uses
   SysUtils, Classes, Math,
   CastleWindow, CastleLog, CastleUIControls, CastleApplicationProperties, CastleParameters,
   CastleUtils, CastleFilesUtils, CastleUriUtils,
-  QuakePak, QuakePalette, QuakeSound, QuakeGeometry, QuakeMonsterTypes, QuakeSettings, QuakeGamepad, QuakeTouch, QuakeBenchmark, QuakeWebParams, QuakeInstalls, CastleConfig, StrUtils, CastleSoundEngine
+  QuakePak, QuakePalette, QuakeSound, QuakeGeometry, QuakeMonsterTypes, QuakeSettings, QuakeGamepad, QuakeTouch, QuakeBenchmark, QuakeWebParams, QuakeInstalls, QuakeExitWatchdog, CastleConfig, StrUtils, CastleSoundEngine
   {$ifdef WASI}, CastleInternalJobWeb{$endif}
   {$region 'Castle Initialization Uses'}
   // The content here may be automatically updated by CGE editor.
@@ -30,6 +30,9 @@ var
   CmdSkill: Integer = -1;
   { --fps (or ?fps=1): show the frame rate from the start }
   CmdShowFps: Boolean;
+  { --max-time: a scripted run (autotest, benchmark, map report) ends with
+    an error after this many seconds (QuakeExitWatchdog.StartScriptDeadline) }
+  CmdMaxTime: Integer = 300;
   { --render-scale: percent of the window's resolution for the 3D view (0: the option) }
   CmdRenderScale: Integer;
   { -basedir <dir>; "auto" / "gog" / "steam" find an installation }
@@ -225,6 +228,12 @@ begin
       TouchControlsForced := True;
     if Parameters[I] = '--fps' then
       CmdShowFps := True;
+    if (Parameters[I] = '--max-time') and (I + 1 <= Parameters.High) then
+    begin
+      { Seconds a scripted run may take (default 300, 0: no limit) }
+      CmdMaxTime := StrToIntDef(Parameters[I + 1], CmdMaxTime);
+      Inc(I);
+    end else
     if (Parameters[I] = '--no-detect') or (Parameters[I] = '-nodetect') then
       CmdNoDetect := True;
     { --no-sound: no audio device at all (quiet test runs) }
@@ -441,6 +450,7 @@ begin
 
   if AutoTestMap <> '' then
   begin
+    StartScriptDeadline(CmdMaxTime);
     ViewPlay.AutoTestMap := AutoTestMap;
     ViewPlay.MapReportFile := MapReportFile;
     ViewPlay.AutoTestPrefix := AutoTestPrefix;

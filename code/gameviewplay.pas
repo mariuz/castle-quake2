@@ -2462,6 +2462,8 @@ begin
       for its 10 minute timeout. Log it ("Exception", which CI checks) and
       go on with the next command. }
     try
+      ScriptStep := FDemoIndex;
+      ScriptSteps := FDemoCommands.Count;
       RunDemoStep(SecondsPassed);
     except
       on E: Exception do

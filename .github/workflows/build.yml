@@ -494,8 +494,9 @@ jobs:
               timeout 300 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest rand7 "test_output/compare/lvis_$mode" --demo "$pre,W:1,$views,Q" > "test_output/compare/lvis_$mode.log" 2>&1
             done
             pvs_status=0
+              # limit 6: the two runs are a frame or so apart, so spinning items, the gun bob and monster poses differ by up to ~5.5 on view 5; a culling error (missing walls) is well above 10
             for k in 1 2 3 4 5 6; do
-              (cd tests && ./castle-quake2-tests --compare "../test_output/compare/lvis_novis_$k.png" "../test_output/compare/lvis_vis_$k.png" "../test_output/compare/lvis_diff_$k.png" 4) || pvs_status=1
+              (cd tests && ./castle-quake2-tests --compare "../test_output/compare/lvis_novis_$k.png" "../test_output/compare/lvis_vis_$k.png" "../test_output/compare/lvis_diff_$k.png" 6) || pvs_status=1
             done
             [ "$pvs_status" -eq 0 ] && break
             echo "Random level PVS shots differ (attempt $attempt)"
@@ -565,8 +566,8 @@ jobs:
         # QuakeExitWatchdog ends a scripted run that is still alive 20 s after
         # quitting; the run passes, but it should not happen
         run: |
-          if grep -l "ExitWatchdog" test_output/*.log test_output/*/*.log 2>/dev/null; then
-            echo "::warning::A test process did not exit by itself after quitting (see the logs above)"
+          if grep -H "ExitWatchdog" test_output/*.log test_output/*/*.log 2>/dev/null; then
+            echo "::warning::A test process did not finish (script deadline) or did not exit by itself after quitting (see the lines above)"
           fi
       - name: Upload screenshots and logs
         if: always()
