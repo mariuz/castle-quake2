@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.34.0 — 2026-11-29
+
+Multiplayer: the game runs as a client and a server, with several players, deathmatch, bots, joining another game over UDP and two games on one web page. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
 
 - Fixed: adding a second bot (`addbot`, or a bot made again after a death while `botplay` plays your player) raised a range check error in debug builds, from the 32-bit overflow of its random seed; CI's bots-from-snapshots test then hung for 10 minutes. The seed now wraps on purpose.
 - CI: the two bot tests require the bots to hurt each other and only log kills (a kill within the test's time came in 2 or 3 runs of 4); the bots-from-snapshots test plays 40 s instead of 20 (in 20 s the bots sometimes missed and lost each other).
