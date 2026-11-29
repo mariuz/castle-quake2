@@ -513,8 +513,10 @@ begin
   inherited Create;
   FNumber := ANumber;
   FSkill := EnsureRange(ASkill, 0, BotMaxSkill);
-  { Its own random numbers (xorshift): bots don't change the game's }
-  FRandom := Cardinal(ANumber) * 2654435761 + 12345;
+  { Its own random numbers (xorshift): bots don't change the game's.
+    The seed wraps at 32 bits on purpose (bot 2 and up overflowed and raised
+    a range check error in debug builds) }
+  FRandom := Cardinal((QWord(Cardinal(ANumber)) * 2654435761 + 12345) and $FFFFFFFF);
   if FRandom = 0 then
     FRandom := 1;
   Yaw := AYaw;
@@ -524,6 +526,7 @@ begin
   FStrafeDir := 1;
 end;
 
+{$push}{$R-}{$Q-} { xorshift: 32-bit wrap-around is intended }
 function TQuakeBot.NextRandom: Single;
 begin
   FRandom := FRandom xor (FRandom shl 13);
@@ -531,6 +534,7 @@ begin
   FRandom := FRandom xor (FRandom shl 5);
   Result := (FRandom and $FFFFFF) / $1000000;
 end;
+{$pop}
 
 function TQuakeBot.RandomRange(const A, B: Single): Single;
 begin

@@ -2457,7 +2457,20 @@ begin
   if FDemoCommands.Count > 0 then
   begin
     FDemoClock := FDemoClock + SecondsPassed;
-    RunDemoStep(SecondsPassed);
+    { A command that raises must not stall the script: before, the same
+      command failed every frame and the run never reached Q, so CI waited
+      for its 10 minute timeout. Log it ("Exception", which CI checks) and
+      go on with the next command. }
+    try
+      RunDemoStep(SecondsPassed);
+    except
+      on E: Exception do
+      begin
+        WritelnWarning('Demo', 'Exception %s in demo command %d "%s": %s',
+          [E.ClassName, FDemoIndex, FDemoCommands[Min(FDemoIndex, FDemoCommands.Count - 1)], E.Message]);
+        Inc(FDemoIndex);
+      end;
+    end;
   end;
   if FRecorder <> nil then
     FRecordClock := FRecordClock + SecondsPassed;
