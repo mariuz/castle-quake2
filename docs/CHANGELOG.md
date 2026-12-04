@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Joining over UDP: the logs now tell lost packets from failed sends (errno, failed sends not counted as sent, silences over 2 s and their end, and on Linux the socket's receive queue and drops), to find why a joining game once stopped getting snapshots on CI.
+
 ## v0.34.0 — 2026-11-29
 
 Multiplayer: the game runs as a client and a server, with several players, deathmatch, bots, joining another game over UDP and two games on one web page. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.

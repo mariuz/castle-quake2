@@ -2850,6 +2850,8 @@ begin
        FClient.FramesReceived, FClient.BadFrames, Seen, FClient.Frame.Player.Stats[StatHealth],
        FClient.Frame.Player.Stats[StatFrags], FClient.PredictionChecks, FClient.PredictionErrors,
        FClient.MaxPredictionError, FClient.Frame.Player.Origin.ToString]);
+    WritelnLog('Demo', 'Join link: %d sends failed, %s',
+      [FJoinBridge.SendFailures, FJoinBridge.Link.Problems]);
     Exit;
   end;
   WritelnLog('Demo', 'Clients: %d, players %d, the view sees %d other players',
@@ -2861,6 +2863,8 @@ begin
       Frags := Frags + ' ' + FHostBridge.PeerName(I);
     WritelnLog('Demo', 'Host: %d remote clients (%s), packets in %d out %d',
       [FHostBridge.PeerCount, Trim(Frags), FHostBridge.PacketsIn, FHostBridge.PacketsOut]);
+    WritelnLog('Demo', 'Host link: %d sends failed, %s',
+      [FHostBridge.SendFailures, FHostBridge.Link.Problems]);
     for I := 0 to FServer.ClientCount - 1 do
       if not FServer.Clients[I].Local then
         WritelnLog('Demo', 'Remote player %d at %s health %d',

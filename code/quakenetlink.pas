@@ -40,6 +40,10 @@ type
     { The name Receive reports for this peer (UDP: "localhost" ->
       "127.0.0.1", the default port added) }
     function NormalizePeer(const Peer: String): String; virtual;
+    { What went wrong so far, for the logs ('' = nothing; UDP: send and
+      receive errors with the last errno, on Linux the socket's receive
+      queue and drops from /proc/net/udp) }
+    function Problems: String; virtual;
   end;
 
   { Two links joined in memory (tests): what one sends, the other receives
@@ -72,6 +76,7 @@ type
     FPort: Integer;
     FError: String;
     FBuffer: TBytes;
+    FSendErrors, FSendErrno, FReceiveErrors, FReceiveErrno: Integer;
   public
     { Port 0: any free port; BindAddress '' = every address (other
       machines may send), '127.0.0.1' = this machine only (tests) }
@@ -81,6 +86,7 @@ type
     function Send(const Peer: String; const Data: TBytes): Boolean; override;
     function Receive(out Peer: String; out Data: TBytes): Boolean; override;
     function NormalizePeer(const Peer: String): String; override;
+    function Problems: String; override;
     { The port bound (the given one, or the one picked for 0) }
     property Port: Integer read FPort;
     property Error: String read FError;
@@ -118,6 +124,7 @@ type
         { What OnConnect returned (the server's client) }
         Ref: TObject;
         Silence: Single;
+        PacketsIn: Integer;
         destructor Destroy; override;
       end;
     var
@@ -126,7 +133,7 @@ type
       FRefused: TStringList;
       FOnConnect: TNetPeerConnectEvent;
       FOnDisconnect: TNetPeerEvent;
-      FPacketsIn, FPacketsOut: Integer;
+      FPacketsIn, FPacketsOut, FSendFailures: Integer;
     function FindPeer(const Name: String): Integer;
     procedure DropPeer(const Index: Integer; const Why: String);
   public
@@ -143,6 +150,8 @@ type
     property Link: TNetLink read FLink;
     property PacketsIn: Integer read FPacketsIn;
     property PacketsOut: Integer read FPacketsOut;
+    { Packets the link refused to send (not counted in PacketsOut) }
+    property SendFailures: Integer read FSendFailures;
     { A new peer: return its reference, nil to refuse it (no room) }
     property OnConnect: TNetPeerConnectEvent read FOnConnect write FOnConnect;
     property OnDisconnect: TNetPeerEvent read FOnDisconnect write FOnDisconnect;
@@ -154,7 +163,7 @@ type
     FHost: String;
     FChannel: TNetLoopback;
     FSilence: Single;
-    FPacketsIn, FPacketsOut: Integer;
+    FPacketsIn, FPacketsOut, FSendFailures: Integer;
   public
     { Owns ALink; the client uses Channel's client end }
     constructor Create(const ALink: TNetLink; const AHost: String);
@@ -164,9 +173,15 @@ type
     property Silence: Single read FSilence;
     property Channel: TNetLoopback read FChannel;
     property Host: String read FHost;
+    property Link: TNetLink read FLink;
     property PacketsIn: Integer read FPacketsIn;
     property PacketsOut: Integer read FPacketsOut;
+    property SendFailures: Integer read FSendFailures;
   end;
+
+const
+  { Seconds of silence from a peer that are logged (and its return after) }
+  PeerSilenceLogged = 2;
 
 { "host:port" -> host and port (DefaultNetPort without one); False when the
   port isn't a number }
@@ -252,6 +267,11 @@ end;
 function TNetLink.NormalizePeer(const Peer: String): String;
 begin
   Result := Peer;
+end;
+
+function TNetLink.Problems: String;
+begin
+  Result := '';
 end;
 
 function Framed(const Kind: Byte; const Data: TBytes): TBytes;
@@ -463,6 +483,57 @@ begin
   if Addr.sin_addr.s_addr = 0 then
     Exit;
   Result := fpSendTo(FSocket, @Data[0], Length(Data), 0, @Addr, SizeOf(Addr)) = Length(Data);
+  if not Result then
+  begin
+    Inc(FSendErrors);
+    FSendErrno := SocketError;
+    { The first one and then every 100th, not every packet }
+    if (FSendErrors = 1) or (FSendErrors mod 100 = 0) then
+      WritelnWarning('Net', 'UDP send of %d bytes to %s failed: errno %d (%d sends failed)',
+        [Length(Data), Peer, FSendErrno, FSendErrors]);
+  end;
+end;
+
+function TNetUdpLink.Problems: String;
+{$ifdef LINUX}
+var
+  Lines, Fields: TStringList;
+  I: Integer;
+  Local: String;
+{$endif}
+begin
+  Result := Format('send errors %d (errno %d), receive errors %d (errno %d)',
+    [FSendErrors, FSendErrno, FReceiveErrors, FReceiveErrno]);
+  {$ifdef LINUX}
+  { The kernel's view of this socket: bytes waiting and datagrams dropped
+    (a full receive buffer) }
+  Lines := TStringList.Create;
+  Fields := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile('/proc/net/udp');
+    except
+      Exit;
+    end;
+    Fields.Delimiter := ' ';
+    Fields.StrictDelimiter := False;
+    for I := 1 to Lines.Count - 1 do
+    begin
+      Fields.DelimitedText := Trim(Lines[I]);
+      if Fields.Count < 13 then
+        Continue;
+      Local := Fields[1];
+      if not SameText(Copy(Local, Pos(':', Local) + 1, MaxInt), IntToHex(FPort, 4)) then
+        Continue;
+      { tx_queue:rx_queue, the last field is drops }
+      Result := Result + Format(', socket queue %s drops %s', [Fields[4], Fields[Fields.Count - 1]]);
+      Break;
+    end;
+  finally
+    Fields.Free;
+    Lines.Free;
+  end;
+  {$endif}
 end;
 
 function TNetUdpLink.NormalizePeer(const Peer: String): String;
@@ -482,6 +553,7 @@ var
   Addr: TInetSockAddr;
   Len: TSockLen;
   N: PtrInt;
+  E: Integer;
 begin
   Peer := '';
   Data := nil;
@@ -492,7 +564,23 @@ begin
   N := fpRecvFrom(FSocket, @FBuffer[0], Length(FBuffer), 0, @Addr, @Len);
   { Nothing waiting (or an error, e.g. Windows' "port unreachable" after a
     send to a closed peer): nothing received }
-  if N <= 0 then
+  if N < 0 then
+  begin
+    E := SocketError;
+    {$ifdef MSWINDOWS}
+    if E = WSAEWOULDBLOCK then
+    {$else}
+    if (E = ESysEAGAIN) or (E = ESysEWOULDBLOCK) then
+    {$endif}
+      Exit;
+    FReceiveErrno := E;
+    Inc(FReceiveErrors);
+    if (FReceiveErrors = 1) or (FReceiveErrors mod 100 = 0) then
+      WritelnWarning('Net', 'UDP receive failed: errno %d (%d receives failed)',
+        [FReceiveErrno, FReceiveErrors]);
+    Exit;
+  end;
+  if N = 0 then
     Exit;
   SetLength(Data, N);
   Move(FBuffer[0], Data[0], N);
@@ -503,6 +591,13 @@ end;
 {$endif}
 
 { TNetHostBridge }
+
+function ProblemsSuffix(const Link: TNetLink): String;
+begin
+  Result := Link.Problems;
+  if Result <> '' then
+    Result := ', ' + Result;
+end;
 
 destructor TNetHostBridge.TPeer.Destroy;
 begin
@@ -611,17 +706,27 @@ begin
       I := FPeers.Count - 1;
     end;
     Inc(FPacketsIn);
-    FPeers[I].Silence := 0;
-    FPeers[I].Channel.PushToServer(Data);
+    P := FPeers[I];
+    if P.Silence > PeerSilenceLogged then
+      WritelnLog('Net', 'Peer %s heard again after %.1f s of silence (%d packets in)',
+        [P.Name, P.Silence, P.PacketsIn]);
+    Inc(P.PacketsIn);
+    P.Silence := 0;
+    P.Channel.PushToServer(Data);
   end;
   for I := FPeers.Count - 1 downto 0 do
   begin
     P := FPeers[I];
     while P.Channel.ReceiveOnClient(Data) do
-    begin
-      FLink.Send(P.Name, Framed(NetLinkData, Data));
-      Inc(FPacketsOut);
-    end;
+      if FLink.Send(P.Name, Framed(NetLinkData, Data)) then
+        Inc(FPacketsOut)
+      else
+        Inc(FSendFailures);
+    { Logged once per silence: when it started, to compare with the peer's log }
+    if (P.Silence > PeerSilenceLogged) and (P.Silence - Seconds <= PeerSilenceLogged) then
+      WritelnWarning('Net', 'Peer %s silent for %d s (%d packets in, %d out in all, %d sends failed%s)',
+        [P.Name, PeerSilenceLogged, P.PacketsIn, FPacketsOut, FSendFailures,
+         ProblemsSuffix(FLink)]);
     if P.Silence > PeerTimeout then
       DropPeer(I, 'timed out');
   end;
@@ -658,6 +763,9 @@ begin
     if Name <> FHost then
       Continue;
     Data := Unframed(Packet, Kind);
+    if FSilence > PeerSilenceLogged then
+      WritelnLog('Net', 'Host %s heard again after %.1f s of silence (%d packets in)',
+        [FHost, FSilence, FPacketsIn]);
     FSilence := 0;
     if Kind = NetLinkData then
     begin
@@ -668,10 +776,13 @@ begin
       FSilence := PeerTimeout + 1;
   end;
   while FChannel.ReceiveOnServer(Data) do
-  begin
-    FLink.Send(FHost, Framed(NetLinkData, Data));
-    Inc(FPacketsOut);
-  end;
+    if FLink.Send(FHost, Framed(NetLinkData, Data)) then
+      Inc(FPacketsOut)
+    else
+      Inc(FSendFailures);
+  if (FSilence > PeerSilenceLogged) and (FSilence - Seconds <= PeerSilenceLogged) then
+    WritelnWarning('Net', 'Host %s silent for %d s (%d packets in, %d out, %d sends failed%s)',
+      [FHost, PeerSilenceLogged, FPacketsIn, FPacketsOut, FSendFailures, ProblemsSuffix(FLink)]);
 end;
 
 end.
