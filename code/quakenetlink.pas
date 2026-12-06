@@ -199,6 +199,7 @@ uses
   Sockets,
   {$ifdef MSWINDOWS} WinSock2, {$else} BaseUnix, {$endif}
   {$endif}
+  {$ifdef LINUX} Math, {$endif}
   {$ifdef WASI} Job.Js, CastleInternalJobWeb, {$endif}
   CastleLog;
 
@@ -494,27 +495,59 @@ begin
   end;
 end;
 
-function TNetUdpLink.Problems: String;
 {$ifdef LINUX}
+{ The lines of a /proc or /sys file (they report size 0, TStringList reads
+  until the end); empty when it can't be read }
+function ReadSystemLines(const FileName: String; const Lines: TStringList): Boolean;
+begin
+  Lines.Clear;
+  try
+    Lines.LoadFromFile(FileName);
+  except
+    Lines.Clear;
+  end;
+  Result := Lines.Count > 0;
+end;
+
+function ReadSystemValue(const FileName: String): String;
+var
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    if ReadSystemLines(FileName, Lines) then
+      Result := Trim(Lines[0])
+    else
+      Result := '';
+  finally
+    Lines.Free;
+  end;
+end;
+
+{ Bytes as MiB for the logs ("max" and other words stay) }
+function MiBText(const S: String): String;
+var
+  N: Int64;
+begin
+  if TryStrToInt64(S, N) then
+    Result := IntToStr(N div (1024 * 1024)) + ' MiB'
+  else
+    Result := S;
+end;
+
+{ The socket's line of /proc/net/udp: bytes waiting and datagrams dropped }
+function UdpSocketText(const Port: Integer): String;
 var
   Lines, Fields: TStringList;
   I: Integer;
   Local: String;
-{$endif}
 begin
-  Result := Format('send errors %d (errno %d), receive errors %d (errno %d)',
-    [FSendErrors, FSendErrno, FReceiveErrors, FReceiveErrno]);
-  {$ifdef LINUX}
-  { The kernel's view of this socket: bytes waiting and datagrams dropped
-    (a full receive buffer) }
+  Result := '';
   Lines := TStringList.Create;
   Fields := TStringList.Create;
   try
-    try
-      Lines.LoadFromFile('/proc/net/udp');
-    except
+    if not ReadSystemLines('/proc/net/udp', Lines) then
       Exit;
-    end;
     Fields.Delimiter := ' ';
     Fields.StrictDelimiter := False;
     for I := 1 to Lines.Count - 1 do
@@ -523,16 +556,93 @@ begin
       if Fields.Count < 13 then
         Continue;
       Local := Fields[1];
-      if not SameText(Copy(Local, Pos(':', Local) + 1, MaxInt), IntToHex(FPort, 4)) then
+      if not SameText(Copy(Local, Pos(':', Local) + 1, MaxInt), IntToHex(Port, 4)) then
         Continue;
       { tx_queue:rx_queue, the last field is drops }
-      Result := Result + Format(', socket queue %s drops %s', [Fields[4], Fields[Fields.Count - 1]]);
+      Result := Format(', socket queue %s drops %s', [Fields[4], Fields[Fields.Count - 1]]);
       Break;
     end;
   finally
     Fields.Free;
     Lines.Free;
   end;
+end;
+
+{ What can make the kernel drop datagrams with the socket's queue empty:
+  the system's UDP memory (pages, against udp_mem's limits), its UDP error
+  counters, and the cgroup's memory (a container's limit is also charged
+  with socket buffers) }
+function UdpMemoryText: String;
+var
+  Lines, Names, Values: TStringList;
+  I, J: Integer;
+  S: String;
+begin
+  Result := '';
+  Lines := TStringList.Create;
+  Names := TStringList.Create;
+  Values := TStringList.Create;
+  try
+    if ReadSystemLines('/proc/net/sockstat', Lines) then
+      for I := 0 to Lines.Count - 1 do
+        if Copy(Lines[I], 1, 4) = 'UDP:' then
+          Result := Result + ', sockstat ' + Trim(Copy(Lines[I], 5, MaxInt));
+    S := ReadSystemValue('/proc/sys/net/ipv4/udp_mem');
+    if S <> '' then
+      Result := Result + ' (udp_mem ' + StringReplace(S, #9, ' ', [rfReplaceAll]) + ')';
+    { Two "Udp:" lines: the names, then the values }
+    if ReadSystemLines('/proc/net/snmp', Lines) then
+    begin
+      Names.Delimiter := ' ';
+      Values.Delimiter := ' ';
+      for I := 0 to Lines.Count - 2 do
+        if (Copy(Lines[I], 1, 4) = 'Udp:') and (Copy(Lines[I + 1], 1, 4) = 'Udp:') then
+        begin
+          Names.DelimitedText := Trim(Copy(Lines[I], 5, MaxInt));
+          Values.DelimitedText := Trim(Copy(Lines[I + 1], 5, MaxInt));
+          S := '';
+          for J := 0 to Min(Names.Count, Values.Count) - 1 do
+            if (Names[J] = 'InErrors') or (Names[J] = 'RcvbufErrors') or (Names[J] = 'MemErrors') then
+              S := S + ' ' + Names[J] + ' ' + Values[J];
+          if S <> '' then
+            Result := Result + ', udp' + S;
+          Break;
+        end;
+    end;
+    { cgroup v2, else v1 }
+    S := ReadSystemValue('/sys/fs/cgroup/memory.current');
+    if S <> '' then
+    begin
+      Result := Result + ', cgroup memory ' + MiBText(S) + ' of ' +
+        MiBText(ReadSystemValue('/sys/fs/cgroup/memory.max'));
+      if ReadSystemLines('/sys/fs/cgroup/memory.events', Lines) then
+        Result := Result + ' (events ' + Trim(StringReplace(Lines.Text, LineEnding, ', ', [rfReplaceAll])) + ')';
+      if ReadSystemLines('/sys/fs/cgroup/memory.stat', Lines) then
+        for I := 0 to Lines.Count - 1 do
+          if Copy(Lines[I], 1, 5) = 'sock ' then
+            Result := Result + ', sockets ' + MiBText(Trim(Copy(Lines[I], 6, MaxInt)));
+    end else
+    begin
+      S := ReadSystemValue('/sys/fs/cgroup/memory/memory.usage_in_bytes');
+      if S <> '' then
+        Result := Result + ', cgroup memory ' + MiBText(S) + ' of ' +
+          MiBText(ReadSystemValue('/sys/fs/cgroup/memory/memory.limit_in_bytes')) +
+          ', failcnt ' + ReadSystemValue('/sys/fs/cgroup/memory/memory.failcnt');
+    end;
+  finally
+    Values.Free;
+    Names.Free;
+    Lines.Free;
+  end;
+end;
+{$endif}
+
+function TNetUdpLink.Problems: String;
+begin
+  Result := Format('send errors %d (errno %d), receive errors %d (errno %d)',
+    [FSendErrors, FSendErrno, FReceiveErrors, FReceiveErrno]);
+  {$ifdef LINUX}
+  Result := Result + UdpSocketText(FPort) + UdpMemoryText;
   {$endif}
 end;
 
@@ -780,7 +890,8 @@ begin
       Inc(FPacketsOut)
     else
       Inc(FSendFailures);
-  if (FSilence > PeerSilenceLogged) and (FSilence - Seconds <= PeerSilenceLogged) then
+  { Not while knocking (nothing heard yet: the host may still be loading) }
+  if (FPacketsIn > 0) and (FSilence > PeerSilenceLogged) and (FSilence - Seconds <= PeerSilenceLogged) then
     WritelnWarning('Net', 'Host %s silent for %d s (%d packets in, %d out, %d sends failed%s)',
       [FHost, PeerSilenceLogged, FPacketsIn, FPacketsOut, FSendFailures, ProblemsSuffix(FLink)]);
 end;

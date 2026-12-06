@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Joining over UDP: the logs now tell lost packets from failed sends (errno, failed sends not counted as sent, silences over 2 s and their end, and on Linux the socket's receive queue and drops), to find why a joining game once stopped getting snapshots on CI.
+- Joining over UDP: the logs now tell lost packets from failed sends (errno, failed sends not counted as sent, silences over 2 s and their end, and on Linux the socket's receive queue and drops), to find why a joining game once stopped getting snapshots on CI; on Linux also the system's UDP memory and error counters and the container's memory. CI warns when a UDP test loses packets.
 
 ## v0.34.0 — 2026-11-29
 
