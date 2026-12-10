@@ -37,6 +37,11 @@ type
       (commands' angles count once the client acknowledges it) }
     SeenTurns, AimFrame: Integer;
     ModelsSent: Integer;
+    { The sky line last sent, the first snapshot that carried it and whether
+      the client acknowledged one since (sent with every snapshot until then) }
+    SkySent: String;
+    SkyFrame: Integer;
+    SkyAcked: Boolean;
     Frames: array[0..UpdateBackup - 1] of TNetFrame;
     Commands, StringCommands, LastBytes, LastDelta: Integer;
     constructor Create(const AChannel: TNetLoopback);
@@ -207,6 +212,7 @@ begin
   Ack := -1;
   ModelsSent := 0;
   SendServerData := True;
+  SkySent := '';
 end;
 
 { TQuakeServer ---------------------------------------------------------------- }
@@ -950,6 +956,7 @@ end;
 
 procedure TQuakeServer.SendFrameTo(const C: TServerClient);
 var
+  Sky: String;
   F: TNetFrame;
   Base: TNetFrame;
   I: Integer;
@@ -983,6 +990,22 @@ begin
     FMsg.WriteString(FModels[I - 1]);
   end;
   C.ModelsSent := FModels.Count;
+  { The sky (target_sky changes it), until a snapshot with it arrived }
+  Sky := FWorld.Map.SkyStateText;
+  if Sky <> C.SkySent then
+  begin
+    C.SkySent := Sky;
+    C.SkyFrame := F.ServerFrame;
+    C.SkyAcked := False;
+  end;
+  if (not C.SkyAcked) and (C.Ack >= C.SkyFrame) then
+    C.SkyAcked := True;
+  if not C.SkyAcked then
+  begin
+    FMsg.WriteByte(SvcConfigString);
+    FMsg.WriteWord(NetCsSky);
+    FMsg.WriteString(Sky);
+  end;
   FMsg.WriteByte(SvcFrame);
   FMsg.WriteLong(F.ServerFrame);
   FMsg.WriteLong(F.DeltaFrame);

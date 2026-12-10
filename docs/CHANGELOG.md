@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A game that joined another one now sees the host's sky, also after a `target_sky` changed it, even one used before it joined.
+
 ## v0.37.0 — 2026-12-10
 
 Quake II Remastered's sky keys. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.

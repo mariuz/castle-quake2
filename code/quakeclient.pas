@@ -39,6 +39,8 @@ type
       FFrame: TNetFrame;
       FModels: array[0..MaxNetModels - 1] of String;
       FMapName: String;
+      FSky: String;
+      FSkyCount: Integer;
       FDeathmatch: Boolean;
       FSkill, FServerDataCount: Integer;
       FFramesReceived, FBadFrames: Integer;
@@ -74,6 +76,10 @@ type
     function FrameAt(const ServerFrame: Integer; out F: TNetFrame): Boolean;
     property ModelNames[const Index: Integer]: String read GetModelName;
     property MapName: String read FMapName;
+    { The host's sky line (TQuakeMap.SkyStateText) and how many times it
+      changed }
+    property Sky: String read FSky;
+    property SkyCount: Integer read FSkyCount;
     { The server's game (svc_serverdata): deathmatch, skill; how many server
       data messages came (a new one = a new map, or the same one again) }
     property Deathmatch: Boolean read FDeathmatch;
@@ -295,7 +301,13 @@ begin
               Index := Msg.ReadWord;
               Name := Msg.ReadString;
               if (Index > 0) and (Index < MaxNetModels) then
-                FModels[Index] := Name;
+                FModels[Index] := Name
+              else
+              if (Index = NetCsSky) and (Name <> FSky) then
+              begin
+                FSky := Name;
+                Inc(FSkyCount);
+              end;
             end;
           SvcFrame:
             if not ParseFrame(Msg) then

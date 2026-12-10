@@ -107,6 +107,7 @@ type
     FHostBridge: TNetHostBridge;
     FJoinBridge: TNetJoinBridge;
     { The host's server data messages acted on (a new one: its map) }
+    FJoinSkyCount: Integer;
     FJoinServerData: Integer;
     FJoinLost: Boolean;
     { Take the host's view angles (a new map, a respawn, a teleport), once
@@ -828,6 +829,15 @@ begin
       [FClient.MapName, Ord(Deathmatch), GameSkill]);
     LoadLevel(FClient.MapName);
     FJoinAim := True;
+    { The map's own sky until the host's is shown again }
+    FJoinSkyCount := -1;
+  end;
+  if (FJoinServerData <> 0) and (FClient.SkyCount <> FJoinSkyCount) and (FClient.Sky <> '') then
+  begin
+    { The host's sky (its target_sky changes) }
+    FJoinSkyCount := FClient.SkyCount;
+    QuakeMap.ApplySkyStateText(FClient.Sky);
+    WritelnLog('Net', 'Host sky: %s', [FClient.Sky]);
   end;
   if FJoinServerData = 0 then
   begin

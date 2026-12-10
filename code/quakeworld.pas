@@ -486,6 +486,8 @@ type
     procedure KillPlayer;
     procedure ClearLevel;
   public
+    { The map this world plays (its sky, geometry) }
+    property Map: TQuakeMap read FMap;
     { AMap is the TQuakeMap component inside AItems (usually from the view design). }
     constructor Create(const AItems: TCastleAbstractRootTransform; const AMap: TQuakeMap);
     destructor Destroy; override;

@@ -36,6 +36,9 @@ const
   MaxNetClients = 8;
   MaxNetStats = 32;
   MaxNetModels = 256;
+  { Configstring of the sky (CS_SKY, CS_SKYROTATE and CS_SKYAXIS in one):
+    TQuakeMap.SkyStateText; above the model indexes }
+  NetCsSky = 1000;
 
   { usercmd_t buttons }
   NetButtonAttack = 1;

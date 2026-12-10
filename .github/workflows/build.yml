@@ -325,15 +325,15 @@ jobs:
           grep -q "Bot 1 added" $L && grep -qE "Kills: [1-9][0-9]* / " $L && ! grep -q Exception $L || { echo "::error::A bot against monsters (see botsp.log)"; exit 1; }
           # Join over UDP (E.4 step 1): a deathmatch host on a localhost port and a second process joining it; the joiner
           # loads the host's map, sees the host's player, walks with the virtual stick (the host sees it move), predicts
-          # without errors and says goodbye when it quits
-          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set ip 127.0.0.1 +set port 27999 --autotest demo1 test_output/host --demo 'W:1,O:notarget,W:4,V,W:4,V,W:4,V,W:6,V,Q' > test_output/host.log 2>&1 &
+          # without errors and says goodbye when it quits; the host's target_sky (used before the joiner came) reaches it
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set ip 127.0.0.1 +set port 27999 --autotest demo1 test_output/host --demo 'W:1,O:notarget,O:spawn target_sky targetname fix skyrotate 90 skyautorotate 0 skyaxis "0 0 1",E:fix,W:4,V,W:4,V,W:4,V,W:6,V,Q' > test_output/host.log 2>&1 &
           HOSTPID=$!
           sleep 2
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set ip 127.0.0.1 +connect 127.0.0.1:27999 --autotest demo1 test_output/join --demo 'W:3,V,S,GP:0 1 0 0 0 0,W:1,GP:,W:0.5,V,S,Q' > test_output/join.log 2>&1
           wait $HOSTPID
-          grep -hE "Net: (Hosting|Remote|Peer|Joining|Host map)|Join:|Host:|Remote player" test_output/host.log test_output/join.log
+          grep -hE "Net: (Hosting|Remote|Peer|Joining|Host map|Host sky)|Join:|Host:|Remote player" test_output/host.log test_output/join.log
           L=test_output/join.log
-          grep -q 'Host map "demo1" (deathmatch 1' $L && [ "$(grep -c 'Join: host 127.0.0.1:27999 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && [ "$(grep 'Join:' $L | grep -o 'origin [-0-9. ]*' | sort -u | wc -l)" = 2 ] && ! grep -q Exception $L || { echo "::error::Joining a host over UDP (see join.log)"; exit 1; }
+          grep -q 'Host map "demo1" (deathmatch 1' $L && [ "$(grep -c 'Join: host 127.0.0.1:27999 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && [ "$(grep 'Join:' $L | grep -o 'origin [-0-9. ]*' | sort -u | wc -l)" = 2 ] && grep -q "Host sky: unit1_ 90 0 0 0 1" $L && ! grep -q Exception $L || { echo "::error::Joining a host over UDP (see join.log)"; exit 1; }
           L=test_output/host.log
           grep -q "Remote client 127.0.0.1:[0-9]* is player 2" $L && grep -q "Remote player 2 at" $L && grep -q "left (goodbye)" $L && grep -q "Host: 0 remote clients" $L && ! grep -q Exception $L || { echo "::error::Hosting a remote client over UDP (see host.log)"; exit 1; }
           # Packets lost on localhost (a joining game once got none for 20 s, the kernel dropping them at its socket):

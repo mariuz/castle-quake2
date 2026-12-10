@@ -120,6 +120,10 @@ type
     property SkyRotate: Single read FSkyRotate;
     property SkyAxis: TVector3 read FSkyAxis;
     property SkyAutoRotate: Boolean read FSkyAutoRotate;
+    { The sky as one line ("name rotate autorotate ax ay az", Quake axis),
+      sent to joining games; ApplySkyStateText shows it }
+    function SkyStateText: String;
+    procedure ApplySkyStateText(const S: String);
 
     { Loaded map data, nil when no map is loaded. }
     property Bsp: TQuakeBsp read FBsp;
@@ -637,6 +641,30 @@ begin
   FSkyRotate := Rotate;
   FSkyAxis := Axis;
   FSkyAutoRotate := True;
+end;
+
+function TQuakeMap.SkyStateText: String;
+var
+  Fmt: TFormatSettings;
+begin
+  Fmt := DefaultFormatSettings;
+  Fmt.DecimalSeparator := '.';
+  Result := Format('%s %g %d %g %g %g', [SkyName, FSkyRotate, Ord(FSkyAutoRotate),
+    FSkyAxis.X, FSkyAxis.Y, FSkyAxis.Z], Fmt);
+end;
+
+procedure TQuakeMap.ApplySkyStateText(const S: String);
+var
+  Parts: TStringArray;
+  Fmt: TFormatSettings;
+begin
+  Parts := S.Split([' '], TStringSplitOptions.ExcludeEmpty);
+  if Length(Parts) < 6 then
+    Exit;
+  Fmt := DefaultFormatSettings;
+  Fmt.DecimalSeparator := '.';
+  ChangeSky(Parts[0], True, SysUtils.StrToFloatDef(Parts[1], 0, Fmt), True, Parts[2] <> '0', True,
+    Vector3(SysUtils.StrToFloatDef(Parts[3], 0, Fmt), SysUtils.StrToFloatDef(Parts[4], 0, Fmt), SysUtils.StrToFloatDef(Parts[5], 0, Fmt)));
 end;
 
 procedure TQuakeMap.ChangeSky(const AName: String; const SetRotate: Boolean; const Rotate: Single;
