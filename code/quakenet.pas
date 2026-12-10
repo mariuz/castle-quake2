@@ -24,6 +24,11 @@ const
   SvcPlayerInfo = 17;
   SvcPacketEntities = 18;
   SvcFrame = 20;
+  { Our own: a numbered batch of reliable messages (server data, models,
+    the sky, prints), resent with every snapshot until the client
+    acknowledges one that carried it; the client runs each number once
+    (Quake 2's netchan reliable message) }
+  SvcReliable = 21;
   { Client to server (clc_*) }
   ClcMove = 2;
   ClcStringCmd = 4;
@@ -200,6 +205,7 @@ type
     { Degrees in 16 bits (ANGLE2SHORT) }
     procedure WriteAngle16(const Deg: Single);
     procedure WriteString(const S: String);
+    procedure WriteBytes(const B: TBytes);
     function ReadByte: Byte;
     function ReadShort: SmallInt;
     function ReadWord: Word;
@@ -208,6 +214,7 @@ type
     function ReadVector: TVector3;
     function ReadAngle16: Single;
     function ReadString: String;
+    function ReadBytes(const Count: Integer): TBytes;
     function ToBytes: TBytes;
     function AtEnd: Boolean;
     property Size: Integer read FSize;
@@ -447,6 +454,22 @@ begin
       Break;
     Result := Result + Chr(B);
   until False;
+end;
+
+procedure TNetMessage.WriteBytes(const B: TBytes);
+begin
+  if Length(B) > 0 then
+    WriteRaw(@B[0], Length(B));
+end;
+
+function TNetMessage.ReadBytes(const Count: Integer): TBytes;
+begin
+  Result := nil;
+  if Count <= 0 then
+    Exit;
+  SetLength(Result, Count);
+  if not ReadRaw(@Result[0], Count) then
+    Result := nil;
 end;
 
 function TNetMessage.ToBytes: TBytes;

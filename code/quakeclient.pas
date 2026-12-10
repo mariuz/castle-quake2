@@ -41,6 +41,8 @@ type
       FMapName: String;
       FSky: String;
       FSkyCount: Integer;
+      { The last reliable batch run (-1: none yet) and how many ran }
+      FReliableSeq, FReliableBatches: Integer;
       FDeathmatch: Boolean;
       FSkill, FServerDataCount: Integer;
       FFramesReceived, FBadFrames: Integer;
@@ -70,6 +72,10 @@ type
     procedure SendMove(const Attack: Boolean; const AimDirQuake: TVector3);
     { Read what the server sent }
     procedure ReadPackets;
+    { Runs one message's commands (a packet, or a reliable batch in it) }
+    procedure ParseMessage(const Msg: TNetMessage);
+    { Reliable batches run (each once, however often it was resent) }
+    property ReliableBatches: Integer read FReliableBatches;
     { The latest snapshot (Valid False before the first one) }
     property Frame: TNetFrame read FFrame;
     { A snapshot still kept (False: too old, or never got) }
@@ -107,6 +113,7 @@ constructor TQuakeClient.Create(const AChannel: TNetLoopback);
 begin
   inherited Create;
   FChannel := AChannel;
+  FReliableSeq := -1;
   FMsg := TNetMessage.Create;
   FStringCmds := TStringList.Create;
 end;
@@ -262,71 +269,95 @@ begin
   Result := True;
 end;
 
+procedure TQuakeClient.ParseMessage(const Msg: TNetMessage);
+var
+  Cmd: Byte;
+  Index, I, Seq, Len: Integer;
+  Name: String;
+  Inner: TNetMessage;
+begin
+  while not Msg.AtEnd do
+  begin
+    Cmd := Msg.ReadByte;
+    case Cmd of
+      SvcServerData:
+        begin
+          FMapName := Msg.ReadString;
+          FDeathmatch := Msg.ReadByte <> 0;
+          FSkill := Msg.ReadByte;
+          Inc(FServerDataCount);
+          for I := 0 to UpdateBackup - 1 do
+            FFrames[I] := Default(TNetFrame);
+          FFrame := Default(TNetFrame);
+          for I := 0 to MaxNetModels - 1 do
+            FModels[I] := '';
+        end;
+      SvcPrint, SvcCenterPrint:
+        begin
+          Name := Msg.ReadString;
+          if Assigned(FOnPrint) then
+            FOnPrint(Name, Cmd = SvcCenterPrint);
+        end;
+      SvcConfigString:
+        begin
+          Index := Msg.ReadWord;
+          Name := Msg.ReadString;
+          if (Index > 0) and (Index < MaxNetModels) then
+            FModels[Index] := Name
+          else
+          if (Index = NetCsSky) and (Name <> FSky) then
+          begin
+            FSky := Name;
+            Inc(FSkyCount);
+          end;
+        end;
+      SvcReliable:
+        begin
+          Seq := Msg.ReadWord;
+          Len := Msg.ReadWord;
+          Inner := TNetMessage.CreateFrom(Msg.ReadBytes(Len));
+          try
+            { A batch already run comes again until the server sees our ack }
+            if (not Msg.BadRead) and (Seq <> FReliableSeq) then
+            begin
+              FReliableSeq := Seq;
+              Inc(FReliableBatches);
+              ParseMessage(Inner);
+            end;
+          finally
+            Inner.Free;
+          end;
+        end;
+      SvcFrame:
+        if not ParseFrame(Msg) then
+        begin
+          Inc(FBadFrames);
+          WritelnWarning('QuakeClient', 'Snapshot could not be read');
+          { Ask for a full one }
+          FFrame.Valid := False;
+          Break;
+        end;
+      else
+        begin
+          WritelnWarning('QuakeClient', 'Bad server message %d', [Cmd]);
+          Break;
+        end;
+    end;
+    if Msg.BadRead then
+      Break;
+  end;
+end;
+
 procedure TQuakeClient.ReadPackets;
 var
   Data: TBytes;
   Msg: TNetMessage;
-  Cmd: Byte;
-  Index, I: Integer;
-  Name: String;
 begin
   while FChannel.ReceiveOnClient(Data) do
   begin
     Msg := TNetMessage.CreateFrom(Data);
     try
-      while not Msg.AtEnd do
-      begin
-        Cmd := Msg.ReadByte;
-        case Cmd of
-          SvcServerData:
-            begin
-              FMapName := Msg.ReadString;
-              FDeathmatch := Msg.ReadByte <> 0;
-              FSkill := Msg.ReadByte;
-              Inc(FServerDataCount);
-              for I := 0 to UpdateBackup - 1 do
-                FFrames[I] := Default(TNetFrame);
-              FFrame := Default(TNetFrame);
-              for I := 0 to MaxNetModels - 1 do
-                FModels[I] := '';
-            end;
-          SvcPrint, SvcCenterPrint:
-            begin
-              Name := Msg.ReadString;
-              if Assigned(FOnPrint) then
-                FOnPrint(Name, Cmd = SvcCenterPrint);
-            end;
-          SvcConfigString:
-            begin
-              Index := Msg.ReadWord;
-              Name := Msg.ReadString;
-              if (Index > 0) and (Index < MaxNetModels) then
-                FModels[Index] := Name
-              else
-              if (Index = NetCsSky) and (Name <> FSky) then
-              begin
-                FSky := Name;
-                Inc(FSkyCount);
-              end;
-            end;
-          SvcFrame:
-            if not ParseFrame(Msg) then
-            begin
-              Inc(FBadFrames);
-              WritelnWarning('QuakeClient', 'Snapshot could not be read');
-              { Ask for a full one }
-              FFrame.Valid := False;
-              Break;
-            end;
-          else
-            begin
-              WritelnWarning('QuakeClient', 'Bad server message %d', [Cmd]);
-              Break;
-            end;
-        end;
-        if Msg.BadRead then
-          Break;
-      end;
+      ParseMessage(Msg);
     finally
       Msg.Free;
     end;

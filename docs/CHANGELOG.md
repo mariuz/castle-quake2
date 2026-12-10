@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Games that join another one get the map, the model list, the sky and messages reliably: they are resent until the joining game has them, so a lost packet no longer leaves it on the wrong map or with missing models.
+
 ## v0.38.0 — 2026-12-10
 
 The host's sky in joining games. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.

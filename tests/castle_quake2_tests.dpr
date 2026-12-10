@@ -3722,7 +3722,7 @@ var
   Data: TBytes;
   Client: TQuakeClient;
   F: TNetFrame;
-  Size: Integer;
+  Size, I: Integer;
   Input: TPMoveInput;
   PM: TQuakePMove;
   M: TMatrix4;
@@ -3925,6 +3925,24 @@ begin
     Check((Client.MapName = 'demo1') and Client.Deathmatch and (Client.Skill = 2) and
       (Client.ModelNames[1] = 'models/monsters/soldier/tris.md2'),
       'Net: client map and model table');
+    { A reliable batch comes in every packet until acknowledged: run once }
+    for I := 1 to 2 do
+    begin
+      Msg.Clear;
+      Msg.WriteByte(SvcConfigString);
+      Msg.WriteWord(2);
+      Msg.WriteString('models/monsters/tank/tris.md2');
+      Data := Msg.ToBytes;
+      Msg.Clear;
+      Msg.WriteByte(SvcReliable);
+      Msg.WriteWord(5);
+      Msg.WriteWord(Length(Data));
+      Msg.WriteBytes(Data);
+      Loop.SendToClient(Msg);
+    end;
+    Client.ReadPackets;
+    Check((Client.ModelNames[2] = 'models/monsters/tank/tris.md2') and (Client.ReliableBatches = 1),
+      'Net: a resent reliable batch runs once');
     SendFrame(9, 7, New, Old, P1, P1, False);
     Client.ReadPackets;
     CheckEquals(1, Client.BadFrames, 'Net: delta from a missing snapshot refused');

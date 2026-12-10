@@ -333,7 +333,7 @@ jobs:
           wait $HOSTPID
           grep -hE "Net: (Hosting|Remote|Peer|Joining|Host map|Host sky)|Join:|Host:|Remote player" test_output/host.log test_output/join.log
           L=test_output/join.log
-          grep -q 'Host map "demo1" (deathmatch 1' $L && [ "$(grep -c 'Join: host 127.0.0.1:27999 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && [ "$(grep 'Join:' $L | grep -o 'origin [-0-9. ]*' | sort -u | wc -l)" = 2 ] && grep -q "Host sky: unit1_ 90 0 0 0 1" $L && ! grep -q Exception $L || { echo "::error::Joining a host over UDP (see join.log)"; exit 1; }
+          grep -q 'Host map "demo1" (deathmatch 1' $L && [ "$(grep -c 'Join: host 127.0.0.1:27999 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && [ "$(grep 'Join:' $L | grep -o 'origin [-0-9. ]*' | sort -u | wc -l)" = 2 ] && grep -q "Host sky: unit1_ 90 0 0 0 1" $L && grep -qE "Join: .*reliable batches [1-9]" $L && ! grep -q Exception $L || { echo "::error::Joining a host over UDP (see join.log)"; exit 1; }
           L=test_output/host.log
           grep -q "Remote client 127.0.0.1:[0-9]* is player 2" $L && grep -q "Remote player 2 at" $L && grep -q "left (goodbye)" $L && grep -q "Host: 0 remote clients" $L && ! grep -q Exception $L || { echo "::error::Hosting a remote client over UDP (see host.log)"; exit 1; }
           # Packets lost on localhost (a joining game once got none for 20 s, the kernel dropping them at its socket):

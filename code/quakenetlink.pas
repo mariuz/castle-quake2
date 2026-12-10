@@ -12,8 +12,9 @@
     go out to it, its snapshots come in.
 
   A datagram is one byte of kind (data or goodbye) and one message. The
-  links don't resend: on localhost and between pages nothing is lost; over
-  real networks (E.5) the server data and models must become reliable. }
+  links don't resend: snapshots are delta coded against acknowledged ones,
+  and the server data, models, sky and prints are resent by the server
+  until acknowledged (SvcReliable). }
 unit QuakeNetLink;
 
 {$mode objfpc}{$H+}

@@ -2878,11 +2878,11 @@ begin
   begin
     { Join mode: the local server is idle; what came from the host }
     WritelnLog('Demo', 'Join: host %s map "%s", packets in %d out %d, silence %.1f s, frames %d (%d bad), ' +
-      'the view sees %d other players, health %d frags %d, prediction checked %d times, %d off by more than 1/8 (max %.2f), origin %s',
+      'the view sees %d other players, health %d frags %d, prediction checked %d times, %d off by more than 1/8 (max %.2f), origin %s, reliable batches %d',
       [FJoinBridge.Host, FClient.MapName, FJoinBridge.PacketsIn, FJoinBridge.PacketsOut, FJoinBridge.Silence,
        FClient.FramesReceived, FClient.BadFrames, Seen, FClient.Frame.Player.Stats[StatHealth],
        FClient.Frame.Player.Stats[StatFrags], FClient.PredictionChecks, FClient.PredictionErrors,
-       FClient.MaxPredictionError, FClient.Frame.Player.Origin.ToString]);
+       FClient.MaxPredictionError, FClient.Frame.Player.Origin.ToString, FClient.ReliableBatches]);
     WritelnLog('Demo', 'Join link: %d sends failed, %s',
       [FJoinBridge.SendFailures, FJoinBridge.Link.Problems]);
     Exit;
@@ -2900,9 +2900,10 @@ begin
       [FHostBridge.SendFailures, FHostBridge.Link.Problems]);
     for I := 0 to FServer.ClientCount - 1 do
       if not FServer.Clients[I].Local then
-        WritelnLog('Demo', 'Remote player %d at %s health %d',
+        WritelnLog('Demo', 'Remote player %d at %s health %d, reliable batches %d (%d resends)',
           [FServer.Clients[I].Player.Number, FServer.Clients[I].PM.Origin.ToString,
-           FServer.Clients[I].Player.Stats.Health]);
+           FServer.Clients[I].Player.Stats.Health, FServer.Clients[I].PendingSeq,
+           FServer.Clients[I].ReliableResends]);
   end;
   if Deathmatch then
   begin

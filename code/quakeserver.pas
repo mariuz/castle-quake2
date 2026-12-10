@@ -40,8 +40,13 @@ type
     { The sky line last sent, the first snapshot that carried it and whether
       the client acknowledged one since (sent with every snapshot until then) }
     SkySent: String;
-    SkyFrame: Integer;
-    SkyAcked: Boolean;
+    { Reliable messages not sent yet (Queue), the batch in flight (Pending,
+      number PendingSeq, first sent with snapshot PendingFrame) }
+    Queue: TNetMessage;
+    Pending: TBytes;
+    PendingSeq: Word;
+    PendingFrame: Integer;
+    ReliableResends: Integer;
     Frames: array[0..UpdateBackup - 1] of TNetFrame;
     Commands, StringCommands, LastBytes, LastDelta: Integer;
     constructor Create(const AChannel: TNetLoopback);
@@ -191,12 +196,14 @@ begin
   inherited Create;
   Channel := AChannel;
   PM := TQuakePMove.Create;
+  Queue := TNetMessage.Create;
   Ack := -1;
   SendServerData := True;
 end;
 
 destructor TServerClient.Destroy;
 begin
+  FreeAndNil(Queue);
   FreeAndNil(PM);
   inherited Destroy;
 end;
@@ -213,6 +220,9 @@ begin
   ModelsSent := 0;
   SendServerData := True;
   SkySent := '';
+  { What was queued or in flight belonged to the old map }
+  Queue.Clear;
+  Pending := nil;
 end;
 
 { TQuakeServer ---------------------------------------------------------------- }
@@ -713,22 +723,15 @@ begin
 end;
 
 procedure TQuakeServer.Print(const Text: String; const Center: Boolean; C: TServerClient);
-var
-  Msg: TNetMessage;
 begin
   if C = nil then
     C := FLocal;
-  Msg := TNetMessage.Create;
-  try
-    if Center then
-      Msg.WriteByte(SvcCenterPrint)
-    else
-      Msg.WriteByte(SvcPrint);
-    Msg.WriteString(Text);
-    C.Channel.SendToClient(Msg);
-  finally
-    Msg.Free;
-  end;
+  { Reliable: goes with the next snapshots until one of them arrives }
+  if Center then
+    C.Queue.WriteByte(SvcCenterPrint)
+  else
+    C.Queue.WriteByte(SvcPrint);
+  C.Queue.WriteString(Text);
 end;
 
 procedure TQuakeServer.BroadcastPrint(const Text: String);
@@ -974,37 +977,50 @@ begin
   FMsg.Clear;
   if C.SendServerData then
   begin
-    FMsg.WriteByte(SvcServerData);
-    FMsg.WriteString(FMapName);
+    C.Queue.WriteByte(SvcServerData);
+    C.Queue.WriteString(FMapName);
     { What a joining client's map needs to spawn the same brush entities
       (and its HUD the frags) }
-    FMsg.WriteByte(Ord(Deathmatch));
-    FMsg.WriteByte(GameSkill);
+    C.Queue.WriteByte(Ord(Deathmatch));
+    C.Queue.WriteByte(GameSkill);
     C.SendServerData := False;
   end;
   { The models this client doesn't know yet }
   for I := C.ModelsSent + 1 to FModels.Count do
   begin
-    FMsg.WriteByte(SvcConfigString);
-    FMsg.WriteWord(I);
-    FMsg.WriteString(FModels[I - 1]);
+    C.Queue.WriteByte(SvcConfigString);
+    C.Queue.WriteWord(I);
+    C.Queue.WriteString(FModels[I - 1]);
   end;
   C.ModelsSent := FModels.Count;
-  { The sky (target_sky changes it), until a snapshot with it arrived }
+  { The sky (target_sky changes it) }
   Sky := FWorld.Map.SkyStateText;
   if Sky <> C.SkySent then
   begin
     C.SkySent := Sky;
-    C.SkyFrame := F.ServerFrame;
-    C.SkyAcked := False;
+    C.Queue.WriteByte(SvcConfigString);
+    C.Queue.WriteWord(NetCsSky);
+    C.Queue.WriteString(Sky);
   end;
-  if (not C.SkyAcked) and (C.Ack >= C.SkyFrame) then
-    C.SkyAcked := True;
-  if not C.SkyAcked then
+  { The reliable batch: done once a snapshot that carried it arrived, then
+    the next one; before the snapshot (server data resets the client's) }
+  if (Length(C.Pending) > 0) and (C.Ack >= C.PendingFrame) then
+    C.Pending := nil;
+  if (Length(C.Pending) = 0) and (C.Queue.Size > 0) then
   begin
-    FMsg.WriteByte(SvcConfigString);
-    FMsg.WriteWord(NetCsSky);
-    FMsg.WriteString(Sky);
+    C.Pending := C.Queue.ToBytes;
+    C.Queue.Clear;
+    Inc(C.PendingSeq);
+    C.PendingFrame := F.ServerFrame;
+  end else
+  if Length(C.Pending) > 0 then
+    Inc(C.ReliableResends);
+  if Length(C.Pending) > 0 then
+  begin
+    FMsg.WriteByte(SvcReliable);
+    FMsg.WriteWord(C.PendingSeq);
+    FMsg.WriteWord(Length(C.Pending));
+    FMsg.WriteBytes(C.Pending);
   end;
   FMsg.WriteByte(SvcFrame);
   FMsg.WriteLong(F.ServerFrame);
