@@ -172,6 +172,11 @@ jobs:
           # the main thread's stack scan naming the busy procedure, then how long it lasted
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/stall --demo 'W:1,O:stall 17,W:1,Q' > test_output/stall.log 2>&1
           grep -q "StallWatchdog: no frame for 15 s (at demo command 2 of 4), drawing from" test_output/stall.log && grep -q "STALLFRAME" test_output/stall.log && grep -q "StallWatchdog: frames again after" test_output/stall.log || { echo "::error::Stall watchdog (see stall.log)"; grep -a -A8 "StallWatchdog\|stack scan" test_output/stall.log; exit 1; }
+          # The remaster's fog (spawned: the demo has none): a forced trigger_fog takes its target's values
+          # (delay 0.2), the screen effect draws them, the fog command overrides and goes back to the map's
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/fog --demo 'O:notarget,W:1.5,O:spawn info_notnull targetname fogvalues delay 0.2 fog_density 0.05 fog_color "0.2 0.3 0.6" fog_sky_factor 0.5 origin "0 0 0",O:spawn trigger_fog spawnflags 9 target fogvalues mins "-400 -400 -200" maxs "400 400 200" origin "128 -320 0",W:0.5,S,O:fog 0.1,W:0.2,S,O:fog map,W:0.2,Q' > test_output/fog.log 2>&1
+          L=test_output/fog.log
+          grep -q "trigger_fog: player 1 fog density 0.0500 color 0.20 0.30 0.60 sky 0.50.* over 0.2 s" $L && grep -q "Fog drawn: density 0.0500 color 0.20 0.30 0.60" $L && grep -q "Fog drawn: density 0.1000" $L && ! grep -qE "Exception|GLSL" $L || { echo "::error::The fog misbehaved (see fog.log)"; exit 1; }
           # The Reckoning's props (spawned; the demo has no models for them): the pulsing laser hurts
           # through the player and switches off, the rotating light switches on, the viper missile fires
           # once, the transport flies hidden until used, the welding sparks / amb4 run, the nuke removes

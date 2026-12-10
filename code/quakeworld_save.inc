@@ -28,6 +28,14 @@ begin
   Result.Add('map', FBsp.MapName);
   Result.Add('time', FTime);
   Result.Add('skill', GameSkill);
+  { The fog trigger_fog changed to (the map's own comes with the map) }
+  if not FCur.Fog.Wanted.SameAs(FWorldFog) then
+  begin
+    Arr := TJSONArray.Create;
+    for I := 0 to High(FogToValues(FCur.Fog.Wanted)) do
+      Arr.Add(FogToValues(FCur.Fog.Wanted)[I]);
+    Result.Add('fog', Arr);
+  end;
   { Player inventory }
   O := TJSONObject.Create;
   O.Add('health', FCur.Stats.Health);
@@ -255,6 +263,8 @@ var
   Key: String;
   DropEnt: TQuakeEntity;
   SkyAxis: TVector3;
+  FogValues: array of Single;
+  Fog: TQuakeFog;
 begin
   O := Obj.Get('player', TJSONObject(nil));
   if (O <> nil) and not IncludePlayer then
@@ -264,6 +274,15 @@ begin
     FCur.Stats.Secrets := O.Get('secrets', 0);
     FCur.Stats.Goals := O.Get('goals', 0);
     O := nil;
+  end;
+  Arr := Obj.Get('fog', TJSONArray(nil));
+  if IncludePlayer and (Arr <> nil) then
+  begin
+    SetLength(FogValues, Arr.Count);
+    for I := 0 to Arr.Count - 1 do
+      FogValues[I] := Arr.Floats[I];
+    if FogFromValues(FogValues, Fog) then
+      FCur.Fog.Reset(Fog);
   end;
   if O <> nil then
   begin

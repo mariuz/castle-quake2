@@ -719,6 +719,15 @@ begin
   UpdateWeaponModel;
 
   World := FBsp.FindEntity('worldspawn');
+  { The remaster's fog keys; every player starts the map in it }
+  if World <> nil then
+    FWorldFog := FogFromEntity(World)
+  else
+    FWorldFog := Default(TQuakeFog);
+  for Pl in FPlayers do
+    Pl.Fog.Reset(FWorldFog);
+  if FWorldFog.Visible then
+    WritelnLog('QuakeWorld', 'Map fog: %s', [FWorldFog.ToString]);
   Sounds.StopMusic;
   FHelpPrimary := '';
   FHelpSecondary := '';

@@ -82,6 +82,7 @@ On Linux without a display, run under `xvfb-run -a -s "-screen 0 1600x900x24"`, 
 | `O:clientdraw 0` / `O:clientdraw 1` | Draw the server's own models / the snapshots' (the default; `--server-draw` for a whole run; `V` logs `Client draws N models from the snapshots`) |
 | `O:particles N` | Show N % of the particles (0..100; *Options → Particles*; `V` logs `Particles: N`) |
 | `O:autoscale 0\|1` | Auto render scale (the log says `Auto render scale: N%` when it changes) |
+| `O:fog D [r g b [sky]]` | Draw fog of density D (the remaster's `fog_density` scale) until the next map; `O:fog off`, `O:fog map` (the log says `Fog drawn: ...` when a change has finished; `trigger_fog` logs `trigger_fog: player N fog ...`) |
 | `O:dlights N` | Draw at most N dynamic lights at once (0 = none; *Options → Dynamic Lights*) |
 | `O:renderscale N` | Draw the 3D view at N % of the window's resolution (`--render-scale N` for a whole run; the log says `Render scale N%: 3D view drawn at WxH`) |
 | `TD:x y finger`, `TM:x y finger`, `TU:finger` | Touch down / move / up (window fractions from the bottom left; run with `--touch` to show the touch controls) |

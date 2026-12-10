@@ -10,7 +10,7 @@ uses
   SysUtils, Classes, Math, Generics.Collections, fpjson, jsonparser,
   CastleVectors, CastleTransform, CastleScene, CastleLog, CastleBoxes, CastleQuaternions, CastleTimeUtils,
   QuakePak, QuakeBsp, QuakeGeometry, QuakeMap, QuakeMd2, QuakePlayer, QuakePMove, QuakeLight, QuakeSound, QuakeHud, QuakeSettings,
-  QuakeParticles, QuakeEntities, QuakeWeaponFrames, QuakeMonsterAttacks, QuakeTrace, QuakeTurret, QuakeInsane;
+  QuakeParticles, QuakeEntities, QuakeWeaponFrames, QuakeMonsterAttacks, QuakeTrace, QuakeTurret, QuakeInsane, QuakeFog;
 
 const
   { Quake 2 player: eye 22 above origin, origin 24 above the feet }
@@ -103,6 +103,8 @@ type
     BreathSound: Boolean;
     { trigger_gravity's factor of the player's gravity }
     Gravity: Single;
+    { The remaster's fog this player sees (the map's, changed by trigger_fog) }
+    Fog: TQuakeFogState;
     { Deathmatch score (Quake 2 resp.score): +1 for killing another player,
       -1 for dying by oneself or the world }
     Frags: Integer;
@@ -135,6 +137,8 @@ type
     FMonsters: TQuakeMonsterList;
     FProjectiles: TQuakeProjectileList;
     FTriggers: TQuakeTriggerList;
+    { The map's fog (worldspawn's fog_* / heightfog_* keys) }
+    FWorldFog: TQuakeFog;
     FSpeakers: TQuakeSpeakerList;
     FProps: TQuakePropList;
     FLasers: TQuakeLaserList;
@@ -425,6 +429,8 @@ type
     procedure UseTargetsOf(const Ent: TQuakeEntity);
     function TimerInterval(const Ent: TQuakeEntity): Single;
     function EntityMoveDir(const Ent: TQuakeEntity): TVector3;
+    { trigger_fog_touch: the fog the current player changes to }
+    procedure FogTouch(const Trig: TQuakeTrigger);
     { A transform at the entity origin, for positional one-shot sounds }
     procedure ActivateProp(const Prop: TQuakeProp);
     { A ship / viper / transport starts towards the path_corner its target
@@ -660,6 +666,8 @@ type
     property Turrets: TQuakeTurretList read FTurrets;
     property WeaponTransform: TCastleTransform read FWeaponTransform;
     property Geometry: TQuakeGeometry read FGeometry;
+    { The map's own fog (worldspawn) }
+    property WorldFog: TQuakeFog read FWorldFog;
     property Bsp: TQuakeBsp read FBsp;
   end;
 
@@ -996,6 +1004,8 @@ begin
   FCur.Dead := False;
   FCur.Gibbed := False;
   FCur.HasKiller := False;
+  { PutClientInServer: the map's fog, at once }
+  FCur.Fog.Reset(FWorldFog);
   FCur.LatchedAttack := False;
   { Deathmatch respawns start over (PutClientInServer: InitClientPersistant) }
   if Deathmatch or (FCur.Stats.Health <= 0) then
@@ -1417,6 +1427,7 @@ begin
   begin
     SetCurrent(P);
     UpdatePlayerTimers(SecondsPassed);
+    P.Fog.Update(SecondsPassed);
   end;
   SetCurrent(Local);
   IRGogglesOn := FCur.Stats.IRTime > 0;

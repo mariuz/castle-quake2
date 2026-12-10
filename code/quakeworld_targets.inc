@@ -1132,6 +1132,11 @@ begin
       PlayerDisguised := (Trig.Entity.SpawnFlags and 4) = 0;
       Continue;
     end else
+    if CName = 'trigger_fog' then
+    begin
+      FogTouch(Trig);
+      Continue;
+    end else
     if CName = 'trigger_gravity' then
     begin
       { trigger_gravity_touch: the toucher keeps this gravity multiplier }
@@ -1151,6 +1156,71 @@ begin
         Trig.Cooldown := 0.1;
     end;
   end;
+end;
+
+procedure TQuakeWorld.FogTouch(const Trig: TQuakeTrigger);
+var
+  Values: TQuakeEntity;
+  Targets: TQuakeEntityList;
+  Flags: Integer;
+  Delay, T: Single;
+  OnFog, OffFog, Fog: TQuakeFog;
+  Vel: TVector3;
+  BoxMin, BoxMax: TVector3;
+begin
+  { trigger_fog_touch: the values of the trigger or of its target }
+  Values := Trig.Entity;
+  if Trig.Entity.Target <> '' then
+  begin
+    Targets := FBsp.FindByTargetName(Trig.Entity.Target);
+    try
+      if Targets.Count > 0 then
+        Values := Targets[0];
+    finally
+      Targets.Free;
+    end;
+  end;
+  Flags := Trig.Entity.SpawnFlags;
+  if (Flags and FOG_INSTANTANEOUS) <> 0 then
+    Delay := 0
+  else
+    Delay := Values.GetFloat('delay', DefaultFogDelay);
+  OnFog := FogFromEntity(Values);
+  OffFog := FogFromEntity(Values, True);
+  if (Flags and FOG_BLEND) <> 0 then
+  begin
+    { From the "_off" values at the side the movedir comes from to the
+      "on" values at the far side, by the player's place in the trigger }
+    BoxMin := CgeToQuake(Trig.Box.Data[0]);
+    BoxMax := CgeToQuake(Trig.Box.Data[1]);
+    T := FogBlendFactor(CgeToQuake(FCur.Pos),
+      Vector3(Min(BoxMin.X, BoxMax.X), Min(BoxMin.Y, BoxMax.Y), Min(BoxMin.Z, BoxMax.Z)),
+      Vector3(Max(BoxMin.X, BoxMax.X), Max(BoxMin.Y, BoxMax.Y), Max(BoxMin.Z, BoxMax.Z)),
+      EntityMoveDir(Trig.Entity));
+    Fog := LerpFog(OffFog, OnFog, T);
+  end else
+  if (Flags and FOG_FORCE) <> 0 then
+    Fog := OnFog
+  else
+  begin
+    { "On" values moving along the movedir, "off" ones against it; a
+      player standing still changes nothing }
+    if FCur.PM = nil then
+      Exit;
+    Vel := FCur.PM.Velocity;
+    if Vel.Length <= 0.0001 then
+      Exit;
+    if TVector3.DotProduct(Vel, EntityMoveDir(Trig.Entity)) > 0 then
+      Fog := OnFog
+    else
+      Fog := OffFog;
+  end;
+  Fog := MergeFog(FCur.Fog.Wanted, Fog, Flags);
+  if not Fog.SameAs(FCur.Fog.Wanted) then
+    WritelnLog('QuakeWorld', Format('trigger_fog: player %d fog %s over %.1f s', [FCur.Number, Fog.ToString, Delay],
+      DefaultFormatSettings));
+  FCur.Fog.SetWanted(Fog, Delay);
+  Trig.Cooldown := Trig.Entity.GetFloat('wait', 0);
 end;
 
 procedure TQuakeWorld.CheckMonsterTriggers;

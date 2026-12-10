@@ -28,7 +28,7 @@ uses
   Classes,
   CastleVectors, CastleLog, CastleImages, CastleClassUtils, CastleComponentSerialize,
   CastleTransform, CastleUriUtils, CastleScene,
-  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeAutoScale, QuakeEntities,
+  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeAutoScale, QuakeFog, QuakeEntities,
   QuakeMonsterTypes, QuakeSound, QuakeSettings, CastleKeysMouse, CastleXmlConfig, QuakeMapReport, QuakeGamepad, QuakeWeaponFrames, QuakeMonsterAttacks, QuakeTrace, QuakeTouch, QuakeRecord, QuakePlayer, QuakeParticles, QuakeWorld, QuakeTurret, QuakeMonsterMoves, QuakeQ1Monsters, QuakeLevel, QuakeBspBuilder, QuakeLevelGen, QuakeMap, QuakeBenchmark, QuakeTick, QuakeWebParams, QuakeInstalls, QuakeInsane, QuakeHud, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, Zipper;
 
 var
@@ -3218,6 +3218,57 @@ begin
   end;
 end;
 
+procedure TestFog;
+var
+  Ent: TQuakeEntity;
+  On, Off, Back: TQuakeFog;
+  State: TQuakeFogState;
+  I: Integer;
+begin
+  Ent := TQuakeEntity.Create;
+  try
+    Ent.SetField('classname', 'trigger_fog');
+    Ent.SetField('fog_density', '0.05');
+    Ent.SetField('fog_color', '0.2 0.4 0.6');
+    Ent.SetField('fog_sky_factor', '0.5');
+    Ent.SetField('fog_density_off', '0.01');
+    Ent.SetField('heightfog_density', '0.1');
+    Ent.SetField('heightfog_end_dist', '1024');
+    On := FogFromEntity(Ent);
+    Off := FogFromEntity(Ent, True);
+    Check(SameValue(On.Density, 0.05, 0.00001) and SameValue(On.Color.Y, 0.4, 0.00001) and SameValue(On.SkyFactor, 0.5, 0.00001) and
+      SameValue(On.HeightDensity, 0.1, 0.00001) and SameValue(On.HeightEndDist, 1024, 0.00001) and On.Visible,
+      'fog keys of an entity');
+    Check(SameValue(Off.Density, 0.01, 0.00001) and Off.Color.IsZero and SameValue(Off.HeightDensity, 0, 0.00001),
+      'the fog keys'' _off twins, missing ones 0');
+  finally
+    Ent.Free;
+  end;
+  Check(not Default(TQuakeFog).Visible, 'no fog without a density');
+  { AFFECT_FOG keeps the height fog, AFFECT_HEIGHTFOG the fog }
+  Check(SameValue(MergeFog(Off, On, FOG_AFFECT_FOG).Density, 0.05, 0.00001) and
+    SameValue(MergeFog(Off, On, FOG_AFFECT_FOG).HeightDensity, 0, 0.00001) and
+    SameValue(MergeFog(Off, On, FOG_AFFECT_HEIGHTFOG).Density, 0.01, 0.00001) and
+    SameValue(MergeFog(Off, On, FOG_AFFECT_HEIGHTFOG).HeightDensity, 0.1, 0.00001),
+    'trigger_fog changes only the fog parts its spawnflags name');
+  { A transition over 0.5 s }
+  State.Reset(Off);
+  State.SetWanted(On, DefaultFogDelay);
+  State.Update(0.25);
+  Check(SameValue(State.Current.Density, 0.03, 0.0001), 'fog halfway after half the delay');
+  for I := 1 to 10 do
+    State.Update(0.1);
+  Check(State.Current.SameAs(On), 'fog reaches the wanted one');
+  State.SetWanted(Off, 0);
+  Check(State.Current.SameAs(Off), 'instantaneous fog changes at once');
+  { BLEND: 0 at the side the movedir comes from, 1 at the far side }
+  Check(SameValue(FogBlendFactor(Vector3(-100, 0, 0), Vector3(-100, -50, -50), Vector3(100, 50, 50), Vector3(1, 0, 0)), 0) and
+    SameValue(FogBlendFactor(Vector3(50, 0, 0), Vector3(-100, -50, -50), Vector3(100, 50, 50), Vector3(1, 0, 0)), 0.75) and
+    SameValue(FogBlendFactor(Vector3(50, 0, 0), Vector3(-100, -50, -50), Vector3(100, 50, 50), Vector3(-1, 0, 0)), 0.25),
+    'trigger_fog blend factor by position');
+  Check(FogFromValues(FogToValues(On), Back) and Back.SameAs(On), 'fog saved as numbers and back');
+end;
+
 procedure TestTouch;
 var
   V: TVector2;
@@ -4423,6 +4474,7 @@ begin
   TestNearestLights;
   TestAutoRenderScale;
   TestParticleDensity;
+  TestFog;
   TestTurret;
   TestLevelBsp;
   TestLevelVis;

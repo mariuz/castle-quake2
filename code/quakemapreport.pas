@@ -66,7 +66,7 @@ uses
 
 const
   { Spawned, used by targets, drawn or used as markers by the game code }
-  SupportedClasses: array[0..122] of String = (
+  SupportedClasses: array[0..123] of String = (
     { func_group: brushes the map compiler merged into the world }
     'func_group', 'worldspawn', 'info_player_start', 'info_player_deathmatch', 'info_player_coop',
     'info_player_intermission', 'info_null', 'info_notnull', 'misc_teleporter',
@@ -83,6 +83,8 @@ const
     'misc_viper', 'misc_bigviper', 'misc_viper_bomb', 'misc_blackhole', 'misc_eastertank',
     'misc_easterchick', 'misc_easterchick2', 'target_blaster', 'target_spawner',
     'func_killbox', 'trigger_gravity', 'trigger_elevator', 'dynamic_light',
+    { the remaster's fog (the map's in worldspawn) }
+    'trigger_fog',
     { a brush whose CURRENT contents move the player (PM_AddCurrents) }
     'func_conveyor',
     { m_insane.c's good guys; the commander's body and the standing Makron

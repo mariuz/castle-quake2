@@ -16,7 +16,7 @@ uses
   QuakePak, QuakePalette, QuakeBsp, QuakeGeometry, QuakeLight, QuakeSound, QuakeMd2,
   QuakeHud, QuakeParticles, QuakeEntities, QuakeWorld, QuakeConsole, QuakeMenu, QuakeMap, QuakeGamepad, QuakeTouch, QuakeExitWatchdog, QuakeBenchmark, CastleTimeUtils,
   X3DNodes, X3DFields, CastleRenderOptions,
-  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, QuakeAutoScale, fpjson, jsonparser, CastleDownload, CastleUriUtils;
+  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, QuakeAutoScale, QuakeFog, fpjson, jsonparser, CastleDownload, CastleUriUtils;
 
 type
   TCameraMode = (cmFirstPerson, cmNoclip);
@@ -65,6 +65,13 @@ type
   private
     FWorld: TQuakeWorld;
     FWaterWarp: TScreenEffectNode;
+    { The remaster's fog over the 3D view (its node belongs to MainViewport's
+      screen effects) and the fog console command's fog until the next map }
+    FFog: TQuakeFogEffect;
+    FFogOverride: TQuakeFog;
+    FFogOverridden: Boolean;
+    { The fog last logged (when a change has finished) }
+    FFogLogged: TQuakeFog;
     FWaterWarpTime: TSFFloat;
     { The 3D view drawn below full resolution (RenderScale < 100) }
     FScaledView: TDrawableImage;
@@ -215,6 +222,8 @@ type
     procedure UpdateDeathView(const SecondsPassed: Single);
     { Underwater view warp (Quake 2 software renderer's D_WarpScreen) }
     procedure CreateWaterWarp;
+    { Draw the local player's fog (or the fog command's) }
+    procedure UpdateFog;
     procedure UpdateWaterWarp(const SecondsPassed: Single);
     { target_poi marker on the HUD (UpdateCompass) and how long it shows }
     procedure UpdateCompass(const SecondsPassed: Single);
@@ -655,6 +664,8 @@ begin
   Menu.OnMenuAction := @HandleMenuAction;
   SetCameraMode(FCameraMode);
   ApplySettings;
+  FFog := TQuakeFogEffect.Create;
+  MainViewport.AddScreenEffect(FFog.Node);
   CreateWaterWarp;
 
   if FMapReportFile <> '' then
@@ -1147,6 +1158,8 @@ begin
   FreeAndNil(FWorld);
   FreeAndNil(FScaledView);
   FreeAndNil(FAutoScale);
+  { Its node goes with MainViewport's screen effects }
+  FreeAndNil(FFog);
   FreeAndNil(FTickClock);
   FreeAndNil(FTickList);
   { Owned by MainViewport's screen effects, freed with the design }
@@ -1253,6 +1266,7 @@ var
 begin
   if FTickClock <> nil then
     FTickClock.Reset;
+  FFogOverridden := False;
   { "random" (the menus' Random Level): a new random level }
   LevelName := AMapName;
   if LevelName = RandomGameMap then
@@ -2389,6 +2403,39 @@ begin
   MainViewport.AddScreenEffect(FWaterWarp);
 end;
 
+procedure TViewPlay.UpdateFog;
+var
+  Fog, Target: TQuakeFog;
+begin
+  if FFog = nil then
+    Exit;
+  if FFogOverridden then
+  begin
+    Fog := FFogOverride;
+    Target := Fog;
+  end else
+  if (FWorld <> nil) and (FWorld.Players.Count > 0) then
+  begin
+    Fog := FWorld.Players[0].Fog.Current;
+    Target := FWorld.Players[0].Fog.Wanted;
+  end else
+  begin
+    Fog := Default(TQuakeFog);
+    Target := Fog;
+  end;
+  FFog.Apply(Fog, MainViewport.Camera.Matrix, MainViewport.Camera.ProjectionMatrix,
+    MainViewport.Camera.WorldTranslation);
+  { Logged once a change has finished }
+  if Fog.SameAs(Target) and not Fog.SameAs(FFogLogged) then
+  begin
+    FFogLogged := Fog;
+    if Fog.Visible then
+      WritelnLog('GameViewPlay', 'Fog drawn: ' + Fog.ToString)
+    else
+      WritelnLog('GameViewPlay', 'Fog off');
+  end;
+end;
+
 procedure TViewPlay.UpdateCompass(const SecondsPassed: Single);
 var
   Target, ToTarget: TVector3;
@@ -2604,6 +2651,7 @@ begin
   UpdateWaterWarp(SecondsPassed);
   UpdateCompass(SecondsPassed);
   UpdateAutoScale(SecondsPassed);
+  UpdateFog;
 
   if FWorld.TeleportPending then
   begin
@@ -3224,6 +3272,37 @@ begin
     else
       FClientScene.Enabled := Args <> '0';
     Hud.ShowMessage('clientdraw ' + Iff(FClientScene.Enabled, 'ON', 'OFF'), 2);
+  end else
+  if Cmd = 'fog' then
+  begin
+    { fog [density [r g b [sky factor]]] | fog off | fog map: the fog drawn
+      until the next map (Fitzquake's / the remaster's fog_* values; "map"
+      goes back to the map's and trigger_fog's) }
+    Words := SplitArgs(Args);
+    try
+      if Words.Count = 0 then
+        Console.Print('fog ' + Iff(FFogOverridden, FFogOverride.ToString, 'map'))
+      else
+      if Words[0] = 'map' then
+        FFogOverridden := False
+      else
+      begin
+        FFogOverride := Default(TQuakeFog);
+        if Words[0] <> 'off' then
+        begin
+          FFogOverride.Density := StrToFloatDef(Words[0], 0, DefaultFormatSettings);
+          FFogOverride.Color := Vector3(0.5, 0.5, 0.5);
+          if Words.Count >= 4 then
+            FFogOverride.Color := Vector3(StrToFloatDef(Words[1], 0, DefaultFormatSettings),
+              StrToFloatDef(Words[2], 0, DefaultFormatSettings), StrToFloatDef(Words[3], 0, DefaultFormatSettings));
+          if Words.Count >= 5 then
+            FFogOverride.SkyFactor := StrToFloatDef(Words[4], 0, DefaultFormatSettings);
+        end;
+        FFogOverridden := True;
+      end;
+    finally
+      Words.Free;
+    end;
   end else
   if Cmd = 'sky' then
   begin
