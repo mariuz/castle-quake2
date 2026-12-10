@@ -15,6 +15,9 @@ const
   MinBrightness = 0.8;
   MaxBrightness = 2.0;
   { Render scale option range, in percent of the window's pixels }
+  { Dynamic Lights option: lights drawn at once on the world (QuakeLight's
+    MaxWorldLights), 0 = none }
+  MaxDynamicLights = 8;
   MinRenderScale = 25;
   MaxRenderScale = 100;
 
@@ -56,6 +59,9 @@ type
     { Percent of the window's width and height the 3D view is drawn at
       (then scaled up to the window); 100 = full resolution }
     RenderScale: Integer;
+    { Dynamic lights drawn at once (muzzle flashes, explosions, rockets),
+      0 .. MaxDynamicLights; models draw at most 4 of them }
+    DynamicLights: Integer;
     { Percent }
     SoundVolume, MusicVolume: Integer;
     { Size of the menu, console and HUD text: 0 auto (larger on touch
@@ -270,6 +276,7 @@ begin
   SmoothTextures := False;
   Brightness := DefaultBrightness;
   RenderScale := MaxRenderScale;
+  DynamicLights := MaxDynamicLights;
   SoundVolume := 100;
   MusicVolume := 70;
   InterfaceSize := 0;
@@ -312,6 +319,7 @@ begin
   SmoothTextures := C.GetValue('quake2/smooth_textures', False);
   Brightness := EnsureRange(C.GetFloat('quake2/brightness', DefaultBrightness), MinBrightness, MaxBrightness);
   RenderScale := EnsureRange(C.GetValue('quake2/render_scale', MaxRenderScale), MinRenderScale, MaxRenderScale);
+  DynamicLights := EnsureRange(C.GetValue('quake2/dynamic_lights', MaxDynamicLights), 0, MaxDynamicLights);
   SoundVolume := EnsureRange(C.GetValue('quake2/sound_volume', 100), 0, 100);
   MusicVolume := EnsureRange(C.GetValue('quake2/music_volume', 70), 0, 100);
   InterfaceSize := EnsureRange(C.GetValue('quake2/interface_size', 0), 0, High(InterfaceSizeNames));
@@ -348,6 +356,7 @@ begin
   C.SetDeleteValue('quake2/smooth_textures', SmoothTextures, False);
   C.SetDeleteFloat('quake2/brightness', Brightness, DefaultBrightness);
   C.SetDeleteValue('quake2/render_scale', RenderScale, MaxRenderScale);
+  C.SetDeleteValue('quake2/dynamic_lights', DynamicLights, MaxDynamicLights);
   C.SetDeleteValue('quake2/sound_volume', SoundVolume, 100);
   C.SetDeleteValue('quake2/music_volume', MusicVolume, 70);
   C.SetDeleteValue('quake2/interface_size', InterfaceSize, 0);

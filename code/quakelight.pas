@@ -13,8 +13,11 @@ uses
   QuakeBsp;
 
 const
-  { Dynamic lights drawn on world surfaces at once (shader uniforms) }
+  { Dynamic lights drawn on a model at once (shader uniforms) }
   MaxSurfaceLights = 4;
+  { Dynamic lights drawn on the world's surfaces at once (shader uniforms;
+    the Dynamic Lights option lowers it) }
+  MaxWorldLights = 8;
 
 type
   { Quake 2 dlight_t: a point light added to the lightmaps }
@@ -28,6 +31,7 @@ type
   end;
   TQuakeDynLightList = specialize TList<TQuakeDynLight>;
   TQuakeSurfaceLights = array[0..MaxSurfaceLights - 1] of TQuakeDynLight;
+  TQuakeWorldLights = array[0..MaxWorldLights - 1] of TQuakeDynLight;
 
   { Lighting manager. World surfaces use baked RGB lightmaps (see QuakeGeometry);
     models (monsters, items, the view weapon) are tinted with the lightmap color
@@ -42,6 +46,7 @@ type
     FRampFrom, FRampTo: array[0..255] of Single;
     FRampTime, FRampDuration: array[0..255] of Single;
     FVersion: Cardinal;
+    FMaxLights: Integer;
     procedure ResetStyles;
     procedure UpdateStyleValues;
   public
@@ -61,8 +66,12 @@ type
       (lights carried by projectiles, added every frame). }
     procedure AddLight(const Position: TVector3; const Radius: Single;
       const Color: TVector3; const Duration: Single = 0);
-    { The lights closest to Pos (for the world shader); returns their count. }
-    function NearestLights(const Pos: TVector3; out Lights: TQuakeSurfaceLights): Integer;
+    { The lights closest to Pos (for the world and model shaders), at most
+      Length(Lights) and MaxLights; returns their count. }
+    function NearestLights(const Pos: TVector3; var Lights: array of TQuakeDynLight): Integer;
+    { Dynamic lights drawn at once, 0 (none) .. MaxWorldLights (the
+      Dynamic Lights option; models draw at most MaxSurfaceLights) }
+    property MaxLights: Integer read FMaxLights write FMaxLights;
     { Forget the single-frame lights }
     procedure EndFrame;
     property Lights: TQuakeDynLightList read FLights;
@@ -125,6 +134,7 @@ constructor TQuakeLighting.Create;
 begin
   inherited Create;
   FLights := TQuakeDynLightList.Create;
+  FMaxLights := MaxWorldLights;
   ResetStyles;
 end;
 
@@ -283,21 +293,24 @@ begin
   FLights.Add(L);
 end;
 
-function TQuakeLighting.NearestLights(const Pos: TVector3; out Lights: TQuakeSurfaceLights): Integer;
+function TQuakeLighting.NearestLights(const Pos: TVector3; var Lights: array of TQuakeDynLight): Integer;
 var
   L: TQuakeDynLight;
-  I, Worst: Integer;
-  Dist: array[0..MaxSurfaceLights - 1] of Single;
+  I, Worst, Limit: Integer;
+  Dist: array[0..MaxWorldLights - 1] of Single;
   D: Single;
 begin
   Result := 0;
+  Limit := Min(Min(Length(Lights), FMaxLights), MaxWorldLights);
+  if Limit <= 0 then
+    Exit;
   for L in FLights do
   begin
     if L.CurrentRadius <= 0 then
       Continue;
     { Distance to the light's sphere: big lights far away still matter }
     D := PointsDistance(Pos, L.Position) - L.CurrentRadius;
-    if Result < MaxSurfaceLights then
+    if Result < Limit then
     begin
       Lights[Result] := L;
       Dist[Result] := D;
@@ -305,7 +318,7 @@ begin
     end else
     begin
       Worst := 0;
-      for I := 1 to MaxSurfaceLights - 1 do
+      for I := 1 to Limit - 1 do
         if Dist[I] > Dist[Worst] then
           Worst := I;
       if D < Dist[Worst] then

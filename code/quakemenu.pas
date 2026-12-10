@@ -19,7 +19,7 @@ type
 
   { Rows of the Options page }
   TOptionItem = (oiCamera, oiSensitivity, oiInvert, oiViewBob, oiFieldOfView, oiWidescreenFov, oiInterfaceSize,
-    oiSmoothTextures, oiBrightness, oiRenderScale, oiSoundVolume, oiMusicVolume, oiControls, oiBack);
+    oiSmoothTextures, oiBrightness, oiRenderScale, oiDynamicLights, oiSoundVolume, oiMusicVolume, oiControls, oiBack);
 
 const
   { Map name the menu passes for a new random level }
@@ -178,6 +178,10 @@ begin
         FItems.Add(Format('Brightness: [%.1f]', [Settings.Brightness], DefaultFormatSettings));
         { The 3D view's resolution (applies at once) }
         FItems.Add(Format('Render Scale: [%d%%]', [Settings.RenderScale]));
+        if Settings.DynamicLights = 0 then
+          FItems.Add('Dynamic Lights: [Off]')
+        else
+          FItems.Add(Format('Dynamic Lights: [%d]', [Settings.DynamicLights]));
         FItems.Add(Format('Sound Volume: [%d%%]', [Settings.SoundVolume]));
         FItems.Add(Format('Music Volume: [%d%%]', [Settings.MusicVolume]));
         FItems.Add('Controls...');
@@ -255,6 +259,8 @@ begin
       { 30, 40 .. 100; a value set in the console (25..100) snaps to the tens }
       Settings.RenderScale := EnsureRange(((Settings.RenderScale + 10 * Delta) div 10) * 10,
         30, MaxRenderScale);
+    oiDynamicLights:
+      Settings.DynamicLights := EnsureRange(Settings.DynamicLights + Delta, 0, MaxDynamicLights);
     oiSoundVolume:
       Settings.SoundVolume := EnsureRange(Settings.SoundVolume + 10 * Delta, 0, 100);
     oiMusicVolume:

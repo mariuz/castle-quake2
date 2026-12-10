@@ -356,6 +356,7 @@ begin
   SmoothTextures := Settings.SmoothTextures;
   if not GammaFromCommandLine then
     LightmapGamma := Settings.Brightness;
+  Lighting.MaxLights := Settings.DynamicLights;
   WalkNavigation.MouseLookHorizontalSensitivity :=
     TCastleWalkNavigation.DefaultMouseLookHorizontalSensitivity * Settings.MouseSensitivity;
   WalkNavigation.MouseLookVerticalSensitivity :=
@@ -3295,6 +3296,17 @@ begin
       Settings.Save;
     end;
     Hud.ShowMessage(Format('renderscale %d', [RenderScale]), 2);
+  end else
+  if Cmd = 'dlights' then
+  begin
+    { dlights [0..8]: dynamic lights drawn at once (Options -> Dynamic Lights) }
+    if Args <> '' then
+    begin
+      Settings.DynamicLights := EnsureRange(StrToIntDef(Args, Settings.DynamicLights), 0, MaxDynamicLights);
+      Lighting.MaxLights := Settings.DynamicLights;
+      Settings.Save;
+    end;
+    Hud.ShowMessage(Format('dlights %d', [Settings.DynamicLights]), 2);
   end else
   if Cmd = 'horplus' then
   begin

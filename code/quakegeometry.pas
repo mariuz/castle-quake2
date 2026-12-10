@@ -99,8 +99,8 @@ type
   TQuakeDLightEffect = class
   public
     Effect: TEffectNode;
-    Pos: array[0..MaxSurfaceLights - 1] of TSFVec4f;
-    Color: array[0..MaxSurfaceLights - 1] of TSFVec3f;
+    Pos: array[0..MaxWorldLights - 1] of TSFVec4f;
+    Color: array[0..MaxWorldLights - 1] of TSFVec3f;
     destructor Destroy; override;
   end;
   TQuakeDLightEffectList = specialize TObjectList<TQuakeDLightEffect>;
@@ -353,7 +353,7 @@ type
     procedure Update(const SecondsPassed: Single);
 
     { Dynamic lights shown on the lightmapped surfaces this frame }
-    procedure SetSurfaceLights(const Lights: TQuakeSurfaceLights; const Count: Integer);
+    procedure SetSurfaceLights(const Lights: TQuakeWorldLights; const Count: Integer);
 
     { Show only the world faces potentially visible from a point (Quake
       coordinates), using the map's PVS. Cheap while the cluster is unchanged. }
@@ -2663,7 +2663,7 @@ begin
   E.Effect := Result;
   Code := 'varying highp vec3 q2_dlight_pos;' + LineEnding;
   Sum := '';
-  for I := 0 to MaxSurfaceLights - 1 do
+  for I := 0 to MaxWorldLights - 1 do
   begin
     { xyz = position, w = radius (0 = off) }
     E.Pos[I] := TSFVec4f.Create(Result, True, Format('q2_dlight%d', [I]), TVector4.Zero);
@@ -2700,14 +2700,14 @@ begin
   Result.SetParts([VertexPart, FragmentPart]);
 end;
 
-procedure TQuakeGeometry.SetSurfaceLights(const Lights: TQuakeSurfaceLights; const Count: Integer);
+procedure TQuakeGeometry.SetSurfaceLights(const Lights: TQuakeWorldLights; const Count: Integer);
 var
   I: Integer;
   L: TQuakeDynLight;
   E: TQuakeDLightEffect;
 begin
   for E in FDLightEffects do
-    for I := 0 to MaxSurfaceLights - 1 do
+    for I := 0 to MaxWorldLights - 1 do
       if I < Count then
       begin
         L := Lights[I];

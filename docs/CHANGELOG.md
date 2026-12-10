@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Dynamic lights: the walls now show the 8 nearest dynamic lights at once instead of 4 (muzzle flashes, rockets, explosions in a big fight), and *Options → Dynamic Lights* (`dlights 0..8` in the console) draws fewer, or none, on slow GPUs.
+
 ## v0.39.0 — 2026-12-10
 
 Reliable messages for joining games. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.

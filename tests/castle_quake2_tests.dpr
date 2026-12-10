@@ -545,6 +545,8 @@ begin
     Check(not S.SmoothTextures and SameValue(S.Brightness, DefaultBrightness, 0.001),
       'sharp textures and the default brightness by default');
     Check(S.RenderScale = 100, 'full render scale by default');
+    Check(S.DynamicLights = MaxDynamicLights, 'all dynamic lights by default');
+    S.DynamicLights := 3;
     S.SmoothTextures := True;
     S.Brightness := 1.6;
     S.RenderScale := 60;
@@ -566,6 +568,7 @@ begin
     Check(S.InterfaceSize = 3, 'interface size survives save / load');
     Check(S.SmoothTextures and SameValue(S.Brightness, 1.6, 0.001), 'smooth textures and brightness survive save / load');
     Check(S.RenderScale = 60, 'render scale survives save / load');
+    Check(S.DynamicLights = 3, 'dynamic lights survive save / load');
     Check((S.PadButtons[paUse] = gbSouth) and (S.PadButtons[paJump] = gbWest) and
       (S.PadButtons[paNextWeapon] = gbDPadRight) and (S.PadButtons[paCrouch] = gbEast),
       'gamepad bindings survive save / load');
@@ -3091,6 +3094,41 @@ begin
   end;
 end;
 
+procedure TestNearestLights;
+var
+  L: TQuakeLighting;
+  World: TQuakeWorldLights;
+  Model: TQuakeSurfaceLights;
+  I, Count: Integer;
+  Farthest: Single;
+begin
+  L := TQuakeLighting.Create;
+  try
+    { Ten lights of radius 100 along X, 50 .. 500 away }
+    for I := 1 to 10 do
+      L.AddLight(Vector3(I * 50, 0, 0), 100, Vector3(1, 1, 1));
+    Count := L.NearestLights(TVector3.Zero, World);
+    Farthest := 0;
+    for I := 0 to Count - 1 do
+      Farthest := Max(Farthest, World[I].Position.X);
+    Check((Count = MaxWorldLights) and SameValue(Farthest, MaxWorldLights * 50),
+      Format('the world gets the %d nearest of 10 dynamic lights', [MaxWorldLights]));
+    Count := L.NearestLights(TVector3.Zero, Model);
+    Farthest := 0;
+    for I := 0 to Count - 1 do
+      Farthest := Max(Farthest, Model[I].Position.X);
+    Check((Count = MaxSurfaceLights) and SameValue(Farthest, MaxSurfaceLights * 50),
+      'a model gets its 4 nearest dynamic lights');
+    L.MaxLights := 2;
+    Check((L.NearestLights(TVector3.Zero, World) = 2) and (L.NearestLights(TVector3.Zero, Model) = 2),
+      'the Dynamic Lights option limits both');
+    L.MaxLights := 0;
+    Check(L.NearestLights(TVector3.Zero, World) = 0, 'Dynamic Lights off draws none');
+  finally
+    L.Free;
+  end;
+end;
+
 procedure TestTouch;
 var
   V: TVector2;
@@ -4293,6 +4331,7 @@ begin
   TestGibs;
   TestClock;
   TestModelLightStyles;
+  TestNearestLights;
   TestTurret;
   TestLevelBsp;
   TestLevelVis;

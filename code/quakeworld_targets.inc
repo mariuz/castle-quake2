@@ -1180,7 +1180,7 @@ end;
 
 procedure TQuakeWorld.SetSurfaceLights;
 var
-  Lights: TQuakeSurfaceLights;
+  Lights: TQuakeWorldLights;
   Count: Integer;
 begin
   Count := Lighting.NearestLights(FCur.Pos, Lights);
