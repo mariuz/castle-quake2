@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- *Options → Particles* (`particles 0..100`): show a quarter, half or three quarters of the particles (sparks, smoke, trails, blood), or none. *Options → Auto Render Scale* (`autoscale 1`): the 3D view's resolution goes down in steps of 10 % (to 50 %) while the game runs below 40 frames a second and back up when it runs fast again; on by default in the browser and on Android.
 - Dynamic lights: the walls now show the 8 nearest dynamic lights at once instead of 4 (muzzle flashes, rockets, explosions in a big fight), and *Options → Dynamic Lights* (`dlights 0..8` in the console) draws fewer, or none, on slow GPUs.
 
 ## v0.39.0 — 2026-12-10

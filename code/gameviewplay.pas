@@ -16,7 +16,7 @@ uses
   QuakePak, QuakePalette, QuakeBsp, QuakeGeometry, QuakeLight, QuakeSound, QuakeMd2,
   QuakeHud, QuakeParticles, QuakeEntities, QuakeWorld, QuakeConsole, QuakeMenu, QuakeMap, QuakeGamepad, QuakeTouch, QuakeExitWatchdog, QuakeBenchmark, CastleTimeUtils,
   X3DNodes, X3DFields, CastleRenderOptions,
-  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, fpjson, jsonparser, CastleDownload, CastleUriUtils;
+  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, QuakeAutoScale, fpjson, jsonparser, CastleDownload, CastleUriUtils;
 
 type
   TCameraMode = (cmFirstPerson, cmNoclip);
@@ -68,6 +68,8 @@ type
     FWaterWarpTime: TSFFloat;
     { The 3D view drawn below full resolution (RenderScale < 100) }
     FScaledView: TDrawableImage;
+    { Options -> Auto Render Scale: the scale chosen from the frame times }
+    FAutoScale: TAutoRenderScale;
     { The fixed game tick, and the transforms it moves (drawn between ticks) }
     FTickClock: TQuakeTickClock;
     FTickList: TCastleTransformList;
@@ -259,6 +261,8 @@ type
     procedure RunTicks(const SecondsPassed: Single);
     { Effective render scale in percent: RenderScaleOverride or the option }
     function RenderScale: Integer;
+    { Auto Render Scale: count this frame's time, change the scale }
+    procedure UpdateAutoScale(const SecondsPassed: Single);
   protected
     procedure InternalRenderLoop(const ViewportRect: TRectangle); override;
   public
@@ -357,6 +361,7 @@ begin
   if not GammaFromCommandLine then
     LightmapGamma := Settings.Brightness;
   Lighting.MaxLights := Settings.DynamicLights;
+  Particles.Density := Settings.ParticleDensity / 100;
   WalkNavigation.MouseLookHorizontalSensitivity :=
     TCastleWalkNavigation.DefaultMouseLookHorizontalSensitivity * Settings.MouseSensitivity;
   WalkNavigation.MouseLookVerticalSensitivity :=
@@ -591,6 +596,7 @@ begin
   inherited Start;
   FTickClock := TQuakeTickClock.Create;
   FTickList := TCastleTransformList.Create(False);
+  FAutoScale := TAutoRenderScale.Create;
   if ShowFpsAtStart then
     LabelFps.Exists := True;
 
@@ -969,7 +975,25 @@ begin
   if RenderScaleOverride > 0 then
     Result := RenderScaleOverride
   else
+  if Settings.AutoRenderScale and (FAutoScale <> nil) then
+    Result := Min(Settings.RenderScale, FAutoScale.Scale)
+  else
     Result := Settings.RenderScale;
+end;
+
+procedure TViewPlay.UpdateAutoScale(const SecondsPassed: Single);
+begin
+  { --render-scale (and the web page's ?scale=) fix the scale }
+  if (FAutoScale = nil) or not Settings.AutoRenderScale or (RenderScaleOverride > 0) then
+  begin
+    if FAutoScale <> nil then
+      FAutoScale.Reset;
+    Exit;
+  end;
+  FAutoScale.MaxScale := Settings.RenderScale;
+  if FAutoScale.AddFrame(SecondsPassed) then
+    WritelnLog('GameViewPlay', 'Auto render scale: %d%% (frames took %.1f ms)',
+      [FAutoScale.Scale, FAutoScale.LastAverage * 1000]);
 end;
 
 procedure TViewPlay.InternalRenderLoop(const ViewportRect: TRectangle);
@@ -1122,6 +1146,7 @@ begin
   { The world references design components, which are freed by inherited Stop }
   FreeAndNil(FWorld);
   FreeAndNil(FScaledView);
+  FreeAndNil(FAutoScale);
   FreeAndNil(FTickClock);
   FreeAndNil(FTickList);
   { Owned by MainViewport's screen effects, freed with the design }
@@ -2578,6 +2603,7 @@ begin
   UpdateDeathView(SecondsPassed);
   UpdateWaterWarp(SecondsPassed);
   UpdateCompass(SecondsPassed);
+  UpdateAutoScale(SecondsPassed);
 
   if FWorld.TeleportPending then
   begin
@@ -3296,6 +3322,28 @@ begin
       Settings.Save;
     end;
     Hud.ShowMessage(Format('renderscale %d', [RenderScale]), 2);
+  end else
+  if Cmd = 'autoscale' then
+  begin
+    { autoscale [0|1]: lower the render scale while frames are slow
+      (Options -> Auto Render Scale) }
+    if Args <> '' then
+    begin
+      Settings.AutoRenderScale := StrToIntDef(Args, 0) <> 0;
+      Settings.Save;
+    end;
+    Hud.ShowMessage(Format('autoscale %d (render scale %d)', [Ord(Settings.AutoRenderScale), RenderScale]), 2);
+  end else
+  if Cmd = 'particles' then
+  begin
+    { particles [0..100]: percent of the particles shown (Options -> Particles) }
+    if Args <> '' then
+    begin
+      Settings.ParticleDensity := EnsureRange(StrToIntDef(Args, Settings.ParticleDensity), 0, 100);
+      Particles.Density := Settings.ParticleDensity / 100;
+      Settings.Save;
+    end;
+    Hud.ShowMessage(Format('particles %d', [Settings.ParticleDensity]), 2);
   end else
   if Cmd = 'dlights' then
   begin

@@ -122,6 +122,7 @@ type
     FBatchCount, FBatchExpired: Integer;
     FBatchDirty: Boolean;
     FUploads: Int64;
+    FDensity, FDensityCarry: Single;
     procedure CreateBatchScene;
     procedure RebuildBatch;
     procedure UpdateBatchUniforms;
@@ -131,6 +132,10 @@ type
     destructor Destroy; override;
 
     procedure SetParent(const AParent: TCastleTransform);
+    { Share of the particles kept, 0..1 (Options -> Particles): of every
+      effect's particles, evenly spread, the rest is never added. Gibs and
+      explosion models are not particles and always appear. }
+    property Density: Single read FDensity write FDensity;
     { Camera the particle quads face (set by the view) }
     property Camera: TCastleTransform read FCamera write FCamera;
     procedure UpdateGibs(const SecondsPassed: Single);
@@ -382,6 +387,7 @@ constructor TQuakeParticleManager.Create;
 begin
   inherited Create;
   FParticles := TQuakeParticleList.Create(True);
+  FDensity := 1;
   FExplosions := TQuakeExplosionModelList.Create(True);
   FGibs := TQuakeGibList.Create(True);
   FParent := nil;
@@ -529,6 +535,18 @@ end;
 
 procedure TQuakeParticleManager.AddParticle(const P: TQuakeParticle);
 begin
+  if FDensity < 1 then
+  begin
+    { Keep Density of them, spread evenly (no Random: the game's random
+      numbers stay the same at any density) }
+    FDensityCarry := FDensityCarry + FDensity;
+    if FDensityCarry < 1 then
+    begin
+      P.Free;
+      Exit;
+    end;
+    FDensityCarry := FDensityCarry - 1;
+  end;
   P.SpawnTime := FTime;
   FParticles.Insert(FParticles.Count, P);
   FBatchDirty := True;

@@ -18,6 +18,9 @@ const
   { Dynamic Lights option: lights drawn at once on the world (QuakeLight's
     MaxWorldLights), 0 = none }
   MaxDynamicLights = 8;
+  { Auto Render Scale is on by default where the GPU is unknown and often
+    slow: in the browser and on phones }
+  DefaultAutoRenderScale = {$if defined(WASI) or defined(ANDROID)} True {$else} False {$endif};
   MinRenderScale = 25;
   MaxRenderScale = 100;
 
@@ -62,6 +65,12 @@ type
     { Dynamic lights drawn at once (muzzle flashes, explosions, rockets),
       0 .. MaxDynamicLights; models draw at most 4 of them }
     DynamicLights: Integer;
+    { Lower the render scale (down to 50 %, never above RenderScale) while
+      frames are slow, raise it when they are fast (QuakeAutoScale) }
+    AutoRenderScale: Boolean;
+    { Percent of the particles shown (sparks, smoke, trails), 0..100 in
+      steps of 25 }
+    ParticleDensity: Integer;
     { Percent }
     SoundVolume, MusicVolume: Integer;
     { Size of the menu, console and HUD text: 0 auto (larger on touch
@@ -277,6 +286,8 @@ begin
   Brightness := DefaultBrightness;
   RenderScale := MaxRenderScale;
   DynamicLights := MaxDynamicLights;
+  AutoRenderScale := DefaultAutoRenderScale;
+  ParticleDensity := 100;
   SoundVolume := 100;
   MusicVolume := 70;
   InterfaceSize := 0;
@@ -320,6 +331,8 @@ begin
   Brightness := EnsureRange(C.GetFloat('quake2/brightness', DefaultBrightness), MinBrightness, MaxBrightness);
   RenderScale := EnsureRange(C.GetValue('quake2/render_scale', MaxRenderScale), MinRenderScale, MaxRenderScale);
   DynamicLights := EnsureRange(C.GetValue('quake2/dynamic_lights', MaxDynamicLights), 0, MaxDynamicLights);
+  AutoRenderScale := C.GetValue('quake2/auto_render_scale', DefaultAutoRenderScale);
+  ParticleDensity := EnsureRange(C.GetValue('quake2/particle_density', 100), 0, 100);
   SoundVolume := EnsureRange(C.GetValue('quake2/sound_volume', 100), 0, 100);
   MusicVolume := EnsureRange(C.GetValue('quake2/music_volume', 70), 0, 100);
   InterfaceSize := EnsureRange(C.GetValue('quake2/interface_size', 0), 0, High(InterfaceSizeNames));
@@ -357,6 +370,8 @@ begin
   C.SetDeleteFloat('quake2/brightness', Brightness, DefaultBrightness);
   C.SetDeleteValue('quake2/render_scale', RenderScale, MaxRenderScale);
   C.SetDeleteValue('quake2/dynamic_lights', DynamicLights, MaxDynamicLights);
+  C.SetDeleteValue('quake2/auto_render_scale', AutoRenderScale, DefaultAutoRenderScale);
+  C.SetDeleteValue('quake2/particle_density', ParticleDensity, 100);
   C.SetDeleteValue('quake2/sound_volume', SoundVolume, 100);
   C.SetDeleteValue('quake2/music_volume', MusicVolume, 70);
   C.SetDeleteValue('quake2/interface_size', InterfaceSize, 0);

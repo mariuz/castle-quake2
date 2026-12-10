@@ -80,6 +80,8 @@ On Linux without a display, run under `xvfb-run -a -s "-screen 0 1600x900x24"`, 
 | `O:addbot [skill]`, `+set bots N` (before `--autotest`) | A bot (a test client that plays by itself; skill 0..3, default the game's); `V` logs `Bot n: skill, health, weapon, enemy, goal, shots, stuck` (CI's `bots` and `botsp` scripts); `notarget` keeps bots off the view's player |
 | `+set deathmatch 1` (before `--autotest`), `O:dmflags n` | Deathmatch rules for the map; `V` then logs `Deathmatch: dmflags N, frags Player 1 F, ... (the view's HUD F)`, the log has `Broadcast:` death messages, `picked up` / `respawned` items and `Player N spawns at` (CI's `dm` and `dmitems` scripts) |
 | `O:clientdraw 0` / `O:clientdraw 1` | Draw the server's own models / the snapshots' (the default; `--server-draw` for a whole run; `V` logs `Client draws N models from the snapshots`) |
+| `O:particles N` | Show N % of the particles (0..100; *Options → Particles*; `V` logs `Particles: N`) |
+| `O:autoscale 0\|1` | Auto render scale (the log says `Auto render scale: N%` when it changes) |
 | `O:dlights N` | Draw at most N dynamic lights at once (0 = none; *Options → Dynamic Lights*) |
 | `O:renderscale N` | Draw the 3D view at N % of the window's resolution (`--render-scale N` for a whole run; the log says `Render scale N%: 3D view drawn at WxH`) |
 | `TD:x y finger`, `TM:x y finger`, `TU:finger` | Touch down / move / up (window fractions from the bottom left; run with `--touch` to show the touch controls) |

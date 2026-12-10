@@ -19,7 +19,7 @@ type
 
   { Rows of the Options page }
   TOptionItem = (oiCamera, oiSensitivity, oiInvert, oiViewBob, oiFieldOfView, oiWidescreenFov, oiInterfaceSize,
-    oiSmoothTextures, oiBrightness, oiRenderScale, oiDynamicLights, oiSoundVolume, oiMusicVolume, oiControls, oiBack);
+    oiSmoothTextures, oiBrightness, oiRenderScale, oiAutoRenderScale, oiDynamicLights, oiParticles, oiSoundVolume, oiMusicVolume, oiControls, oiBack);
 
 const
   { Map name the menu passes for a new random level }
@@ -178,10 +178,13 @@ begin
         FItems.Add(Format('Brightness: [%.1f]', [Settings.Brightness], DefaultFormatSettings));
         { The 3D view's resolution (applies at once) }
         FItems.Add(Format('Render Scale: [%d%%]', [Settings.RenderScale]));
+        { Lowers the render scale while frames are slow }
+        FItems.Add('Auto Render Scale: [' + OnOff(Settings.AutoRenderScale) + ']');
         if Settings.DynamicLights = 0 then
           FItems.Add('Dynamic Lights: [Off]')
         else
           FItems.Add(Format('Dynamic Lights: [%d]', [Settings.DynamicLights]));
+        FItems.Add(Format('Particles: [%d%%]', [Settings.ParticleDensity]));
         FItems.Add(Format('Sound Volume: [%d%%]', [Settings.SoundVolume]));
         FItems.Add(Format('Music Volume: [%d%%]', [Settings.MusicVolume]));
         FItems.Add('Controls...');
@@ -259,8 +262,13 @@ begin
       { 30, 40 .. 100; a value set in the console (25..100) snaps to the tens }
       Settings.RenderScale := EnsureRange(((Settings.RenderScale + 10 * Delta) div 10) * 10,
         30, MaxRenderScale);
+    oiAutoRenderScale:
+      Settings.AutoRenderScale := not Settings.AutoRenderScale;
     oiDynamicLights:
       Settings.DynamicLights := EnsureRange(Settings.DynamicLights + Delta, 0, MaxDynamicLights);
+    oiParticles:
+      { 0, 25 .. 100; a value set in the console snaps to the quarters }
+      Settings.ParticleDensity := EnsureRange(((Settings.ParticleDensity + 25 * Delta) div 25) * 25, 0, 100);
     oiSoundVolume:
       Settings.SoundVolume := EnsureRange(Settings.SoundVolume + 10 * Delta, 0, 100);
     oiMusicVolume:

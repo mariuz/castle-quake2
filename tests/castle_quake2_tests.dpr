@@ -28,7 +28,7 @@ uses
   Classes,
   CastleVectors, CastleLog, CastleImages, CastleClassUtils, CastleComponentSerialize,
   CastleTransform, CastleUriUtils, CastleScene,
-  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeEntities,
+  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeAutoScale, QuakeEntities,
   QuakeMonsterTypes, QuakeSound, QuakeSettings, CastleKeysMouse, CastleXmlConfig, QuakeMapReport, QuakeGamepad, QuakeWeaponFrames, QuakeMonsterAttacks, QuakeTrace, QuakeTouch, QuakeRecord, QuakePlayer, QuakeParticles, QuakeWorld, QuakeTurret, QuakeMonsterMoves, QuakeQ1Monsters, QuakeLevel, QuakeBspBuilder, QuakeLevelGen, QuakeMap, QuakeBenchmark, QuakeTick, QuakeWebParams, QuakeInstalls, QuakeInsane, QuakeHud, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, Zipper;
 
 var
@@ -547,6 +547,10 @@ begin
     Check(S.RenderScale = 100, 'full render scale by default');
     Check(S.DynamicLights = MaxDynamicLights, 'all dynamic lights by default');
     S.DynamicLights := 3;
+    Check(not S.AutoRenderScale and (S.ParticleDensity = 100),
+      'no auto render scale on the desktop and all particles by default');
+    S.AutoRenderScale := True;
+    S.ParticleDensity := 25;
     S.SmoothTextures := True;
     S.Brightness := 1.6;
     S.RenderScale := 60;
@@ -569,6 +573,7 @@ begin
     Check(S.SmoothTextures and SameValue(S.Brightness, 1.6, 0.001), 'smooth textures and brightness survive save / load');
     Check(S.RenderScale = 60, 'render scale survives save / load');
     Check(S.DynamicLights = 3, 'dynamic lights survive save / load');
+    Check(S.AutoRenderScale and (S.ParticleDensity = 25), 'auto render scale and particles survive save / load');
     Check((S.PadButtons[paUse] = gbSouth) and (S.PadButtons[paJump] = gbWest) and
       (S.PadButtons[paNextWeapon] = gbDPadRight) and (S.PadButtons[paCrouch] = gbEast),
       'gamepad bindings survive save / load');
@@ -3129,6 +3134,90 @@ begin
   end;
 end;
 
+procedure TestAutoRenderScale;
+var
+  A: TAutoRenderScale;
+  I: Integer;
+  Changed: Boolean;
+
+  { Frames of Seconds for Duration seconds; True if the scale changed }
+  function Run(const Seconds, Duration: Double): Boolean;
+  var
+    T: Double;
+  begin
+    Result := False;
+    T := 0;
+    while T < Duration do
+    begin
+      if A.AddFrame(Seconds) then
+        Result := True;
+      T := T + Seconds;
+    end;
+  end;
+
+begin
+  A := TAutoRenderScale.Create;
+  try
+    A.MaxScale := 100;
+    Check(not Run(1 / 60, 10) and (A.Scale = 100), 'auto render scale: 60 fps keeps full resolution');
+    A.Reset;
+    Changed := Run(1 / 20, 2.1);
+    Check(Changed and (A.Scale = 90), 'auto render scale: 2 s at 20 fps steps down to 90 %');
+    Run(1 / 20, 30);
+    Check(A.Scale = AutoScaleMin, 'auto render scale: never below 50 %');
+    { Hitches (a map load) are not the frame rate }
+    A.Reset;
+    for I := 1 to 20 do
+      A.AddFrame(1.0);
+    Check(A.Scale = AutoScaleMin, 'auto render scale: long hitches change nothing');
+    Run(1 / 100, 120);
+    Check(A.Scale = 100, 'auto render scale: steps back up to full resolution when frames are fast');
+    { Fast again right after a step down: the scale that was too slow is not
+      tried again before AutoScaleRetryDelay }
+    A.Reset;
+    Run(1 / 20, 2.1);
+    Check(A.Scale = 90, 'auto render scale: down to 90 % again');
+    Run(1 / 100, 10);
+    Check(A.Scale = 90, 'auto render scale: no retry of the too slow scale at once');
+    Run(1 / 100, AutoScaleRetryDelay);
+    Check(A.Scale = 100, 'auto render scale: retried after the delay');
+    A.MaxScale := 70;
+    Check(A.Scale = 70, 'auto render scale: never above the Render Scale option');
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TestParticleDensity;
+var
+  M: TQuakeParticleManager;
+  Parent: TCastleTransform;
+  I, Full: Integer;
+begin
+  Parent := TCastleTransform.Create(nil);
+  M := TQuakeParticleManager.Create;
+  try
+    M.SetParent(Parent);
+    for I := 1 to 8 do
+      M.SpawnImpact(TVector3.Zero, Vector3(0, 1, 0));
+    Full := M.ParticleCount;
+    M.Clear;
+    M.Density := 0.25;
+    for I := 1 to 8 do
+      M.SpawnImpact(TVector3.Zero, Vector3(0, 1, 0));
+    Check((Full > 0) and (M.ParticleCount = Full div 4),
+      Format('particles at 25 %%: %d of %d', [M.ParticleCount, Full]));
+    M.Clear;
+    M.Density := 0;
+    M.SpawnImpact(TVector3.Zero, Vector3(0, 1, 0));
+    Check(M.ParticleCount = 0, 'particles at 0 %: none');
+    M.SetParent(nil);
+  finally
+    M.Free;
+    Parent.Free;
+  end;
+end;
+
 procedure TestTouch;
 var
   V: TVector2;
@@ -4332,6 +4421,8 @@ begin
   TestClock;
   TestModelLightStyles;
   TestNearestLights;
+  TestAutoRenderScale;
+  TestParticleDensity;
   TestTurret;
   TestLevelBsp;
   TestLevelVis;
