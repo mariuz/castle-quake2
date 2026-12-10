@@ -177,6 +177,10 @@ jobs:
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/fog --demo 'O:notarget,W:1.5,O:spawn info_notnull targetname fogvalues delay 0.2 fog_density 0.05 fog_color "0.2 0.3 0.6" fog_sky_factor 0.5 origin "0 0 0",O:spawn trigger_fog spawnflags 9 target fogvalues mins "-400 -400 -200" maxs "400 400 200" origin "128 -320 0",W:0.5,S,O:fog 0.1,W:0.2,S,O:fog map,W:0.2,Q' > test_output/fog.log 2>&1
           L=test_output/fog.log
           grep -q "trigger_fog: player 1 fog density 0.0500 color 0.20 0.30 0.60 sky 0.50.* over 0.2 s" $L && grep -q "Fog drawn: density 0.0500 color 0.20 0.30 0.60" $L && grep -q "Fog drawn: density 0.1000" $L && ! grep -qE "Exception|GLSL" $L || { echo "::error::The fog misbehaved (see fog.log)"; exit 1; }
+          # Through water (demo1's pool seen from above: the warp gets its surfaces, off with waterview 0)
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/watersky --demo 'O:notarget,W:1,O:noclip,G:700 640 -190,A:90,P:-70,W:0.5,S,O:waterview 0,W:0.2,O:waterview 1,W:0.2,Q' > test_output/watersky.log 2>&1
+          L=test_output/watersky.log
+          grep -q "Water view: [1-9][0-9]* liquid surfaces seen through" $L && grep -q "Water view: warping through [1-9]" $L && grep -q "Water view: warping through 0 surfaces" $L && ! grep -qE "Exception|GLSL" $L || { echo "::error::The water view or target_sky misbehaved (see watersky.log)"; exit 1; }
           # The Reckoning's props (spawned; the demo has no models for them): the pulsing laser hurts
           # through the player and switches off, the rotating light switches on, the viper missile fires
           # once, the transport flies hidden until used, the welding sparks / amb4 run, the nuke removes

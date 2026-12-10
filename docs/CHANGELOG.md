@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- What you see through water from above now wavers gently, like light bending at the surface; pool edges stay clean. `waterview 0` turns it off. (Quake 2 only warps the water's own texture; this is new.)
+
 - The remaster's fog: maps with `fog_*` / `heightfog_*` keys in worldspawn are drawn in fog, and `trigger_fog` changes it as you walk through (with its delay, its "off" values on the way back, blending by position and values from its target); savegames keep it. id's renderer for it isn't released, so it's drawn our own way: distance fog like Fitzquake's, the sky tinted by the sky factor, and height fog thinning upwards. The `fog` console command (`fog 0.05 0.5 0.5 0.5`, `fog off`, `fog map`) tries fog on any map. CI spawns a `trigger_fog` on demo1.
 
 - *Options → Particles* (`particles 0..100`): show a quarter, half or three quarters of the particles (sparks, smoke, trails, blood), or none. *Options → Auto Render Scale* (`autoscale 1`): the 3D view's resolution goes down in steps of 10 % (to 50 %) while the game runs below 40 frames a second and back up when it runs fast again; on by default in the browser and on Android.

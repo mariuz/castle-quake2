@@ -16,7 +16,7 @@ uses
   QuakePak, QuakePalette, QuakeBsp, QuakeGeometry, QuakeLight, QuakeSound, QuakeMd2,
   QuakeHud, QuakeParticles, QuakeEntities, QuakeWorld, QuakeConsole, QuakeMenu, QuakeMap, QuakeGamepad, QuakeTouch, QuakeExitWatchdog, QuakeBenchmark, CastleTimeUtils,
   X3DNodes, X3DFields, CastleRenderOptions,
-  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, QuakeAutoScale, QuakeFog, fpjson, jsonparser, CastleDownload, CastleUriUtils;
+  QuakePlayer, QuakeSettings, QuakeMapReport, QuakeRecord, QuakeLevel, QuakeLevelGen, QuakeLevelEditor, QuakeBspBuilder, QuakeTrace, QuakeTick, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, QuakeAutoScale, QuakeFog, QuakeWaterView, fpjson, jsonparser, CastleDownload, CastleUriUtils;
 
 type
   TCameraMode = (cmFirstPerson, cmNoclip);
@@ -68,6 +68,13 @@ type
     { The remaster's fog over the 3D view (its node belongs to MainViewport's
       screen effects) and the fog console command's fog until the next map }
     FFog: TQuakeFogEffect;
+    { The warp of what is seen through water; the map's surfaces for it }
+    FWaterView: TQuakeWaterViewEffect;
+    FWaterRects: TWaterRectList;
+    FWaterRectsBsp: TQuakeBsp;
+    FWaterViewOff: Boolean;
+    FWaterViewClock: Single;
+    FWaterViewLogged: Integer;
     FFogOverride: TQuakeFog;
     FFogOverridden: Boolean;
     { The fog last logged (when a change has finished) }
@@ -224,6 +231,7 @@ type
     procedure CreateWaterWarp;
     { Draw the local player's fog (or the fog command's) }
     procedure UpdateFog;
+    procedure UpdateWaterView(const SecondsPassed: Single);
     procedure UpdateWaterWarp(const SecondsPassed: Single);
     { target_poi marker on the HUD (UpdateCompass) and how long it shows }
     procedure UpdateCompass(const SecondsPassed: Single);
@@ -664,6 +672,11 @@ begin
   Menu.OnMenuAction := @HandleMenuAction;
   SetCameraMode(FCameraMode);
   ApplySettings;
+  { Through water first (the scene), then fog, then the underwater warp }
+  FWaterView := TQuakeWaterViewEffect.Create;
+  MainViewport.AddScreenEffect(FWaterView.Node);
+  FWaterRectsBsp := nil;
+  FWaterViewLogged := -1;
   FFog := TQuakeFogEffect.Create;
   MainViewport.AddScreenEffect(FFog.Node);
   CreateWaterWarp;
@@ -1160,6 +1173,8 @@ begin
   FreeAndNil(FAutoScale);
   { Its node goes with MainViewport's screen effects }
   FreeAndNil(FFog);
+  FreeAndNil(FWaterView);
+  FWaterRectsBsp := nil;
   FreeAndNil(FTickClock);
   FreeAndNil(FTickList);
   { Owned by MainViewport's screen effects, freed with the design }
@@ -2403,6 +2418,32 @@ begin
   MainViewport.AddScreenEffect(FWaterWarp);
 end;
 
+procedure TViewPlay.UpdateWaterView(const SecondsPassed: Single);
+var
+  Warp: Boolean;
+begin
+  if FWaterView = nil then
+    Exit;
+  if QuakeMap.Bsp <> FWaterRectsBsp then
+  begin
+    FWaterRectsBsp := QuakeMap.Bsp;
+    FWaterRects := WaterSurfaceRects(FWaterRectsBsp);
+    if Length(FWaterRects) > 0 then
+      WritelnLog('GameViewPlay', 'Water view: %d liquid surfaces seen through', [Length(FWaterRects)]);
+  end;
+  { Under water the underwater warp covers everything }
+  Warp := (not FWaterViewOff) and (Hud.UnderwaterType = 0);
+  FWaterViewClock := FWaterViewClock + SecondsPassed;
+  FWaterView.Apply(Warp, FWaterRects, CgeToQuake(MainViewport.Camera.WorldTranslation),
+    FWaterViewClock, MainViewport.Camera.Matrix, MainViewport.Camera.ProjectionMatrix);
+  if FWaterView.Shown <> FWaterViewLogged then
+  begin
+    if (FWaterViewLogged <= 0) <> (FWaterView.Shown <= 0) then
+      WritelnLog('GameViewPlay', 'Water view: warping through %d surfaces', [FWaterView.Shown]);
+    FWaterViewLogged := FWaterView.Shown;
+  end;
+end;
+
 procedure TViewPlay.UpdateFog;
 var
   Fog, Target: TQuakeFog;
@@ -2652,6 +2693,7 @@ begin
   UpdateCompass(SecondsPassed);
   UpdateAutoScale(SecondsPassed);
   UpdateFog;
+  UpdateWaterView(SecondsPassed);
 
   if FWorld.TeleportPending then
   begin
@@ -3272,6 +3314,13 @@ begin
     else
       FClientScene.Enabled := Args <> '0';
     Hud.ShowMessage('clientdraw ' + Iff(FClientScene.Enabled, 'ON', 'OFF'), 2);
+  end else
+  if Cmd = 'waterview' then
+  begin
+    { waterview [0|1]: the warp of what is seen through water }
+    if Trim(Args) <> '' then
+      FWaterViewOff := StrToIntDef(Trim(Args), 1) = 0;
+    Console.Print(Format('waterview %d', [Ord(not FWaterViewOff)]));
   end else
   if Cmd = 'fog' then
   begin

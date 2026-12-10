@@ -28,7 +28,7 @@ uses
   Classes,
   CastleVectors, CastleLog, CastleImages, CastleClassUtils, CastleComponentSerialize,
   CastleTransform, CastleUriUtils, CastleScene,
-  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeAutoScale, QuakeFog, QuakeEntities,
+  QuakePak, QuakePalette, QuakeBsp, QuakeMd2, QuakeSprite, QuakeLight, QuakeAutoScale, QuakeFog, QuakeWaterView, CastleUtils, QuakeEntities,
   QuakeMonsterTypes, QuakeSound, QuakeSettings, CastleKeysMouse, CastleXmlConfig, QuakeMapReport, QuakeGamepad, QuakeWeaponFrames, QuakeMonsterAttacks, QuakeTrace, QuakeTouch, QuakeRecord, QuakePlayer, QuakeParticles, QuakeWorld, QuakeTurret, QuakeMonsterMoves, QuakeQ1Monsters, QuakeLevel, QuakeBspBuilder, QuakeLevelGen, QuakeMap, QuakeBenchmark, QuakeTick, QuakeWebParams, QuakeInstalls, QuakeInsane, QuakeHud, QuakeNet, QuakeServer, QuakeClient, QuakeClientScene, QuakePMove, QuakeBot, QuakeNetLink, Zipper;
 
 var
@@ -3218,6 +3218,61 @@ begin
   end;
 end;
 
+procedure TestWaterView;
+
+  function Rect(const X0, Y0, X1, Y1, Z: Single): TWaterRect;
+  begin
+    Result.MinX := X0; Result.MinY := Y0; Result.MaxX := X1; Result.MaxY := Y1; Result.Z := Z;
+  end;
+
+var
+  Rects: TWaterRectList;
+  R: TWaterRect;
+  Bsp: TQuakeBsp;
+  NearIdx: TInt32List;
+  I: Integer;
+  AllAt: Boolean;
+begin
+  { Side by side with the same extent: one; an L shape stays two; a face
+    and its back (the same bounds) one; another height apart }
+  Rects := [Rect(0, 0, 64, 64, 10), Rect(64, 0, 128, 64, 10), Rect(0, 64, 64, 128, 10),
+    Rect(0, 0, 64, 64, 10), Rect(0, 0, 64, 64, 50)];
+  MergeWaterRects(Rects);
+  Check(Length(Rects) = 3, Format('water rectangles merge only where exact (%d)', [Length(Rects)]));
+  AllAt := False;
+  for I := 0 to High(Rects) do
+    if SameValue(Rects[I].MinX, 0) and SameValue(Rects[I].MaxX, 128) and SameValue(Rects[I].MaxY, 64) then
+      AllAt := True;
+  Check(AllAt, 'two rectangles side by side become one');
+  R := Rect(0, 0, 64, 64, 10);
+  Check(SameValue(WaterRectDistance(R, Vector3(32, 32, 74)), 64, 0.001) and
+    SameValue(WaterRectDistance(R, Vector3(64 + 30, 32, 50)), 50, 0.001),
+    'distance to a water rectangle');
+  NearIdx := NearestWaterRects([Rect(1000, 0, 1064, 64, 0), Rect(0, 0, 64, 64, 0), Rect(200, 0, 264, 64, 0)],
+    Vector3(0, 0, 10), 2);
+  try
+    Check((NearIdx.Count = 2) and (NearIdx[0] = 1) and (NearIdx[1] = 2), 'the nearest water rectangles first');
+  finally
+    NearIdx.Free;
+  end;
+
+  { demo1's water: translucent, at -252 and -112, horizontal }
+  Bsp := TQuakeBsp.Create;
+  try
+    if Bsp.LoadFromPak('maps/demo1.bsp') then
+    begin
+      Rects := WaterSurfaceRects(Bsp);
+      AllAt := Length(Rects) > 0;
+      for I := 0 to High(Rects) do
+        AllAt := AllAt and (SameValue(Rects[I].Z, -252, 1) or SameValue(Rects[I].Z, -112, 1)) and
+          (Rects[I].MaxX > Rects[I].MinX) and (Rects[I].MaxY > Rects[I].MinY);
+      Check(AllAt, Format('demo1 has %d water surfaces at -252 / -112', [Length(Rects)]));
+    end;
+  finally
+    Bsp.Free;
+  end;
+end;
+
 procedure TestFog;
 var
   Ent: TQuakeEntity;
@@ -4475,6 +4530,7 @@ begin
   TestAutoRenderScale;
   TestParticleDensity;
   TestFog;
+  TestWaterView;
   TestTurret;
   TestLevelBsp;
   TestLevelVis;
