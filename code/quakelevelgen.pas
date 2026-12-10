@@ -51,6 +51,8 @@ type
     Ambushes, AmbushMonsters: Integer;
     { Rooms whose lights flicker or pulse (Quake 2 light styles) }
     FlickeringRooms: Integer;
+    { Lights put over doors (AddLights) }
+    DoorLights: Integer;
     StartRoom, ExitRoom, SecretRoom: Integer;
     { The secret door's cell (-1 without a secret room) }
     SecretDoorX, SecretDoorY: Integer;
@@ -1191,6 +1193,17 @@ var
     Count: Integer;
     MainState: Cardinal;
     E: TLevelEntity;
+
+    { A door cell that already has a light (a door of several cells gets one) }
+    function DoorLit(const DX, DY: Integer): Boolean;
+    var
+      Ent: Integer;
+    begin
+      Ent := Level.EntityAtCell(DX, DY);
+      Result := Level.Cell(DX, DY)^.Door and (Ent >= 0) and
+        (Level.Entities[Ent].EntClass = 'light');
+    end;
+
   begin
     for I := 0 to High(Rooms) do
     begin
@@ -1236,6 +1249,19 @@ var
         Inc(Count);
         if (Count mod 6 = 0) and (Level.EntityAtCell(X, Y) < 0) then
           Level.AddEntityAtCell('light', X, Y).SetKey('light', '220');
+      end;
+    { Doorways: a light over each door (one per door of several cells), so
+      key door alcoves aren't much darker than the rooms; not secret doors,
+      which must look like the wall }
+    for Y := 1 to Level.Height - 2 do
+      for X := 1 to Level.Width - 2 do
+      begin
+        C := Level.Cell(X, Y);
+        if C^.Solid or not C^.Door or C^.SecretDoor or (Level.EntityAtCell(X, Y) >= 0) or
+           DoorLit(X - 1, Y) or DoorLit(X + 1, Y) or DoorLit(X, Y - 1) or DoorLit(X, Y + 1) then
+          Continue;
+        Level.AddEntityAtCell('light', X, Y).SetKey('light', '200');
+        Inc(Report.DoorLights);
       end;
   end;
 
@@ -1742,11 +1768,11 @@ begin
     if IsRandomMapName(Name, Seed) then
     begin
       Level := GenerateLevel(Seed, DefaultLevelGenOptions, Report);
-      WritelnLog('QuakeLevelGen', 'Generated %s: %d rooms, %d links (%d loops), %d open cells (%d fixed, %d walled), %d doors, %d pools (%d slime), %d lifts, %d ladders, %d switches, %d key doors, %d teleporters, %d lava pits, %d outdoor rooms, %d ramps, %d windows, %d diagonal walls, %d round rooms, %d monsters, %d ambushes (%d monsters), %d flickering rooms, %d items, secret room %d',
+      WritelnLog('QuakeLevelGen', 'Generated %s: %d rooms, %d links (%d loops), %d open cells (%d fixed, %d walled), %d doors, %d pools (%d slime), %d lifts, %d ladders, %d switches, %d key doors, %d teleporters, %d lava pits, %d outdoor rooms, %d ramps, %d windows, %d diagonal walls, %d round rooms, %d monsters, %d ambushes (%d monsters), %d flickering rooms, %d lit doors, %d items, secret room %d',
         [Name, Report.Rooms, Report.Links, Report.Loops, Report.OpenCells, Report.FixedCells,
          Report.WalledCells, Report.Doors, Report.Pools, Report.SlimePools, Report.Lifts, Report.Ladders, Report.Switches,
          Report.KeyDoors, Report.Teleporters, Report.LavaPools, Report.OutdoorRooms, Report.Ramps, Report.Windows, Report.Diagonals, Report.RoundRooms, Report.Monsters,
-         Report.Ambushes, Report.AmbushMonsters, Report.FlickeringRooms, Report.Items, Report.SecretRoom]);
+         Report.Ambushes, Report.AmbushMonsters, Report.FlickeringRooms, Report.DoorLights, Report.Items, Report.SecretRoom]);
     end else
     if UriExists(LevelFileUrl(Name)) = ueFile then
     begin

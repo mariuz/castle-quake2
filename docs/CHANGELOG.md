@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Random levels: a light over every door (except the secret one), so doorways and key door alcoves are no longer much darker than the rooms (seen in Yamagi Quake II with exported levels).
+
 ## v0.35.0 — 2026-12-10
 
 Finding why CI's multiplayer bot tests failed: scripted runs now report frames that stall, with backtraces, and CI runs a newer Mesa. Games that host or join over UDP now log their network links in detail. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
