@@ -962,7 +962,14 @@ begin
 end;
 
 procedure TViewPlay.InternalRenderLoop(const ViewportRect: TRectangle);
+var
+  Pos, Dir, Up: TVector3;
 begin
+  { The view being drawn, for the stall watchdog's message }
+  MainViewport.Camera.GetWorldView(Pos, Dir, Up);
+  StallView[0] := Pos.X; StallView[1] := Pos.Y; StallView[2] := Pos.Z;
+  StallView[3] := Dir.X; StallView[4] := Dir.Y; StallView[5] := Dir.Z;
+  StallView[6] := Up.X; StallView[7] := Up.Y; StallView[8] := Up.Z;
   { Monsters, items, props and projectiles drawn between their last two
     ticks, back at their simulated poses right after drawing }
   if (FWorld <> nil) and (FTickClock <> nil) and not EditorOpen then

@@ -31,6 +31,10 @@ var
   { Incremented once a frame by the play view: the stall watchdog's beat }
   FrameBeat: Cardinal;
 
+  { The camera of the frame being drawn (CGE position, direction, up), set
+    by the play view before drawing: the stall watchdog prints it }
+  StallView: array [0..8] of Single;
+
   { Updated by the demo script runner: the command being run (0-based) and
     how many there are; read by the deadline thread for its message }
   ScriptStep, ScriptSteps: Integer;
@@ -123,6 +127,13 @@ begin
 end;
 {$endif}
 
+function ViewText: String;
+begin
+  Result := Format('%g %g %g looking %g %g %g up %g %g %g',
+    [StallView[0], StallView[1], StallView[2], StallView[3], StallView[4],
+     StallView[5], StallView[6], StallView[7], StallView[8]]);
+end;
+
 function StallThread(Parameter: Pointer): PtrInt;
 var
   LastBeat: Cardinal;
@@ -153,7 +164,8 @@ begin
     begin
       Reported := True;
       WriteLn('StallWatchdog: no frame for ', StallSeconds,
-        ' s (at demo command ', ScriptStep + 1, ' of ', ScriptSteps, ')');
+        ' s (at demo command ', ScriptStep + 1, ' of ', ScriptSteps,
+        '), drawing from ', ViewText);
       Flush(Output);
       {$ifdef LINUX}
       PrintBacktraces;
