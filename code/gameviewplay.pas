@@ -2426,6 +2426,21 @@ begin
   MainViewport.Camera.SetWorldView(Pos, Dir.Normalize, Up);
 end;
 
+{ Busy for Seconds in this frame (console "stall": tests the stall
+  watchdog, whose backtrace should show this procedure) }
+procedure StallFrame(const Seconds: Integer);
+var
+  EndTime: QWord;
+  Spins: QWord;
+begin
+  WritelnLog('Stalling the frame for %d s', [Seconds]);
+  EndTime := GetTickCount64 + QWord(1000 * Seconds);
+  Spins := 0;
+  while GetTickCount64 < EndTime do
+    Inc(Spins);
+  WritelnLog('Stall ended after %d checks of the clock', [Spins]);
+end;
+
 procedure TViewPlay.Update(const SecondsPassed: Single; var HandleInput: Boolean);
 var
   Firing: Boolean;
@@ -2434,6 +2449,7 @@ var
   TraceCount0: Int64;
   TraceSeconds0: Double;
 begin
+  Inc(FrameBeat);
   { Traces of this frame, player movement (in inherited Update) included }
   TraceTiming := FBenchmark.Running;
   TraceCount0 := TraceCount;
@@ -3233,6 +3249,9 @@ begin
   else
   if Cmd = 'markers' then
     QuakeMap.PreviewMarkers := not QuakeMap.PreviewMarkers
+  else
+  if Cmd = 'stall' then
+    StallFrame(StrToIntDef(Args, 1))
   else
   if Cmd = 'novis' then
   begin

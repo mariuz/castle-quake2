@@ -451,6 +451,9 @@ begin
   if AutoTestMap <> '' then
   begin
     StartScriptDeadline(CmdMaxTime);
+    { A frame that never ends is logged with every thread's backtrace }
+    if MapReportFile = '' then
+      StartStallWatchdog(15);
     ViewPlay.AutoTestMap := AutoTestMap;
     ViewPlay.MapReportFile := MapReportFile;
     ViewPlay.AutoTestPrefix := AutoTestPrefix;

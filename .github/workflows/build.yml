@@ -102,7 +102,7 @@ jobs:
       - name: Install virtual display and Mesa
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1
+          apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 gdb
 
       - name: Parser unit tests
         working-directory: tests
@@ -111,7 +111,8 @@ jobs:
           ./castle-quake2-tests
 
       - name: Compile (Linux)
-        run: castle-engine compile --os=linux --cpu=x86_64 --mode=release
+        # -Xs-: not stripped, so the stall watchdog's gdb backtraces name our functions (same code)
+        run: castle-engine compile --os=linux --cpu=x86_64 --mode=release --compiler-option=-Xs-
 
       - name: Run autotest scripts
         run: |
@@ -162,6 +163,10 @@ jobs:
           # Gibs (ThrowGib): a railgun shot gibs a soldier into its 5 pieces, a flyer explodes (BecomeExplosion1)
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/gibs --demo 'O:notarget,W:1.5,A:90,Y,K,C:9,W:1.2,O:spawn monster_soldier origin "128 -150 24" angle 270,W:0.2,X,W:2,V,O:spawn monster_flyer origin "128 -200 46" angle 270,W:0.2,X,W:1,V,Q' > test_output/gibs.log 2>&1
           grep -q "monster_soldier gibbed" test_output/gibs.log && grep -q "gibs: 5$" test_output/gibs.log && grep -q "monster_flyer gibbed" test_output/gibs.log && ! grep -q Exception test_output/gibs.log || { echo "::error::Gibs misbehaved (see gibs.log)"; exit 1; }
+          # The stall watchdog: a frame kept busy for 17 s (console "stall") is logged after 15 s with gdb's backtraces,
+          # the main thread's stack scan naming the busy procedure, then how long it lasted
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/stall --demo 'W:1,O:stall 17,W:1,Q' > test_output/stall.log 2>&1
+          grep -q "StallWatchdog: no frame for 15 s (at demo command 2 of 4)" test_output/stall.log && grep -q "STALLFRAME" test_output/stall.log && grep -q "StallWatchdog: frames again after" test_output/stall.log || { echo "::error::Stall watchdog (see stall.log)"; grep -a -A8 "StallWatchdog\|stack scan" test_output/stall.log; exit 1; }
           # The Reckoning's props (spawned; the demo has no models for them): the pulsing laser hurts
           # through the player and switches off, the rotating light switches on, the viper missile fires
           # once, the transport flies hidden until used, the welding sparks / amb4 run, the nuke removes
@@ -343,9 +348,10 @@ jobs:
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set botplay 3 +set ip 127.0.0.1 +set port 27998 --autotest demo1 test_output/bothost --demo 'W:6,G:-1168 1264 160,O:playergoto 2 -1296 1264 160,W:15,V,W:15,V,W:4,Q' > test_output/bothost.log 2>&1 &
           HOSTPID=$!
           sleep 2
-          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set botplay 3 +set ip 127.0.0.1 +connect 127.0.0.1:27998 --autotest demo1 test_output/botjoin --demo 'W:19,V,W:15,V,Q' > test_output/botjoin.log 2>&1
-          wait $HOSTPID
-          grep -hE "Net: (View bot|Player 2 placed)|View bot:|Join:|Broadcast" test_output/bothost.log test_output/botjoin.log
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set botplay 3 +set ip 127.0.0.1 +connect 127.0.0.1:27998 --autotest demo1 test_output/botjoin --demo 'W:19,V,W:15,V,Q' > test_output/botjoin.log 2>&1 && JOINSTATUS=0 || JOINSTATUS=$?
+          HOSTSTATUS=0; wait $HOSTPID || HOSTSTATUS=$?
+          grep -hE "Net: (View bot|Player 2 placed)|View bot:|Join:|Broadcast|StallWatchdog|ExitWatchdog" test_output/bothost.log test_output/botjoin.log
+          [ $HOSTSTATUS = 0 ] && [ $JOINSTATUS = 0 ] || { echo "::error::Bots over UDP: host exited with $HOSTSTATUS, joiner with $JOINSTATUS (stalls are logged with backtraces: StallWatchdog in bothost.log / botjoin.log)"; exit 1; }
           L=test_output/botjoin.log
           [ "$(grep -c 'Join: host 127.0.0.1:27998 map "demo1".*(0 bad), the view sees 1 other players.* 0 off by more than 1/8' $L)" = 2 ] && grep -q "View bot on: skill 3, from snapshots" $L && grep -qE "View bot: .*, shots [1-9]" $L && ! grep -q Exception $L || { echo "::error::A bot in a joining game (see botjoin.log)"; exit 1; }
           L=test_output/bothost.log
@@ -575,6 +581,10 @@ jobs:
         run: |
           if grep -H "ExitWatchdog" test_output/*.log test_output/*/*.log 2>/dev/null; then
             echo "::warning::A test process did not finish (script deadline) or did not exit by itself after quitting (see the lines above)"
+          fi
+          # StallWatchdog: a frame that took over 15 s, logged with gdb's backtraces (not the stall test's own)
+          if grep -H "StallWatchdog: no frame" test_output/*.log test_output/*/*.log 2>/dev/null | grep -v "test_output/stall.log"; then
+            echo "::warning::A frame stalled for over 15 s (backtraces in that log)"
           fi
       - name: Upload screenshots and logs
         if: always()

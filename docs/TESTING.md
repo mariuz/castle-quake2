@@ -103,7 +103,7 @@ Each `IN` line also stores the player's position. On replay, the drift is logged
 
 Add `S` (screenshot) or `V` (state log) lines anywhere to turn the recording into a regression test.
 
-A scripted run (autotest or benchmark) that is still going after 5 minutes ends with exit code 1 and logs `ExitWatchdog: the script did not finish within 300 s (at demo command N of M)`; `--max-time <seconds>` changes the limit (0: none). One that asked to quit but hangs at shutdown is ended 20 s later.
+A scripted run (autotest or benchmark) that is still going after 5 minutes ends with exit code 1 and logs `ExitWatchdog: the script did not finish within 300 s (at demo command N of M)`; `--max-time <seconds>` changes the limit (0: none). One that asked to quit but hangs at shutdown is ended 20 s later. A frame that doesn't end for 15 s is logged (`StallWatchdog: no frame for 15 s (at demo command N of M)`) with, on Linux when gdb is installed, every thread's backtrace and the main thread's stack scanned for return addresses into the game (innermost first; a stripped build shows no names: CI compiles its autotest build with `--compiler-option=-Xs-`), then `StallWatchdog: frames again after N s`; the run goes on. The console command `stall <seconds>` keeps a frame busy to try it (CI's `stall` check).
 
 ## Benchmark
 
