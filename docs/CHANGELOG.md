@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.38.0 — 2026-12-10
+
+The host's sky in joining games. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
 
 - A game that joined another one now sees the host's sky, also after a `target_sky` changed it, even one used before it joined.
 
