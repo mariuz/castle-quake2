@@ -66,7 +66,7 @@ uses
 
 const
   { Spawned, used by targets, drawn or used as markers by the game code }
-  SupportedClasses: array[0..121] of String = (
+  SupportedClasses: array[0..122] of String = (
     { func_group: brushes the map compiler merged into the world }
     'func_group', 'worldspawn', 'info_player_start', 'info_player_deathmatch', 'info_player_coop',
     'info_player_intermission', 'info_null', 'info_notnull', 'misc_teleporter',
@@ -99,7 +99,7 @@ const
     'func_object_repair', 'misc_amb4',
     { Ground Zero's targets and props; its lava-level coop starts; the
       deathmatch tag token (not spawned in single player) }
-    'target_steam', 'target_anger', 'target_killplayers', 'trigger_disguise',
+    'target_steam', 'target_sky', 'target_anger', 'target_killplayers', 'trigger_disguise',
     'misc_nuke_core', 'target_blacklight', 'target_orb', 'info_player_coop_lava', 'dm_tag_token',
     { monsters that lost the player follow its chains }
     'hint_path',

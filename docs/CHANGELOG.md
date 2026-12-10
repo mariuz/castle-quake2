@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Quake II Remastered's sky keys: `skyautorotate 0` turns the sky by `skyrotate` degrees instead of spinning it, and `target_sky` changes the sky, its rotation speed, `skyautorotate` or axis when it is used (what it doesn't set stays). The change is kept in savegames; a game that joined another one doesn't see it yet.
+
 ## v0.36.0 — 2026-12-10
 
 Brighter doorways in random levels. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.

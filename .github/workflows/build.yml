@@ -539,6 +539,13 @@ jobs:
           if (cd tests && ./castle-quake2-tests --compare "../test_output/compare/sky_1.png" "../test_output/compare/sky_2.png" "../test_output/compare/sky_diff.png"); then
             echo "::error::The sky did not rotate"; status=1
           fi
+          # The remaster's target_sky: "skyrotate 90 skyautorotate 0" turns the sky 90 degrees once (it changes, then
+          # stays: only the gun and the HUD move, ~4.5); "skyautorotate 1" then animates it at 90 degrees a second
+          timeout 300 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/compare/tsky --demo 'O:notarget,W:1,O:noclip,G:-1248 16 300,A:90,P:40,O:novis,W:0.5,S,O:spawn target_sky targetname fix skyrotate 90 skyautorotate 0,O:spawn target_sky targetname spin skyautorotate 1,E:fix,W:0.5,S,W:1,S,E:spin,W:0.5,S,W:1,S,Q' > test_output/compare/tsky.log 2>&1
+          T=test_output/compare/tsky
+          if (cd tests && ./castle-quake2-tests --compare "../${T}_1.png" "../${T}_2.png" "../${T}_d12.png") || ! (cd tests && ./castle-quake2-tests --compare "../${T}_2.png" "../${T}_3.png" "../${T}_d23.png" 10) || (cd tests && ./castle-quake2-tests --compare "../${T}_4.png" "../${T}_5.png" "../${T}_d45.png") || ! grep -q "target_sky: sky unit1_, rotate 90.0 degrees, fixed" $T.log; then
+            echo "::error::target_sky (turned once with skyautorotate 0, then animated; see tsky.log)"; status=1
+          fi
           cp -r tests/reference test_output/compare/reference
           if [ "$status" -ne 0 ]; then
             echo "::error::Screenshots differ from tests/reference (see test_output/compare/*_diff.png in the artifact)"

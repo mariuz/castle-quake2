@@ -437,6 +437,9 @@ type
     procedure UpdateMalLaser(const Laser: TQuakeLaser; const SecondsPassed: Single);
     { Ground Zero's targets }
     procedure SteamUse(const Ent, Activator: TQuakeEntity);
+    { The remaster's target_sky: another sky, rotation speed, autorotate or
+      axis, each only when its key is given (use_target_sky) }
+    procedure SkyUse(const Ent: TQuakeEntity);
     procedure SteamPuff(const Ent: TQuakeEntity);
     procedure UpdateSteam;
     procedure AngerUse(const Ent: TQuakeEntity);

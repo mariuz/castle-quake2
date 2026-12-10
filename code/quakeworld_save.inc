@@ -228,6 +228,14 @@ begin
     O.Add(IntToStr(FBsp.Entities.IndexOf(CPair.Key)), CPair.Value);
   Result.Add('counters', O);
 
+  { The sky as target_sky (or the sky command) left it }
+  O := TJSONObject.Create;
+  O.Add('name', FMap.SkyName);
+  O.Add('rotate', FMap.SkyRotate);
+  O.Add('autoRotate', FMap.SkyAutoRotate);
+  O.Add('axis', TJSONArray.Create([FMap.SkyAxis.X, FMap.SkyAxis.Y, FMap.SkyAxis.Z]));
+  Result.Add('sky', O);
+
   Arr := TJSONArray.Create;
   for I := 32 to 62 do
     Arr.Add(Lighting.GetStyle(I));
@@ -246,6 +254,7 @@ var
   D: TDelayedTarget;
   Key: String;
   DropEnt: TQuakeEntity;
+  SkyAxis: TVector3;
 begin
   O := Obj.Get('player', TJSONObject(nil));
   if (O <> nil) and not IncludePlayer then
@@ -492,6 +501,17 @@ begin
       if (Idx >= 0) and (Idx < FBsp.Entities.Count) then
         FCounters.AddOrSetValue(FBsp.Entities[Idx], O.Items[I].AsInteger);
     end;
+
+  O := Obj.Get('sky', TJSONObject(nil));
+  if O <> nil then
+  begin
+    Arr := O.Get('axis', TJSONArray(nil));
+    if (Arr <> nil) and (Arr.Count = 3) then
+      SkyAxis := Vector3(Arr.Floats[0], Arr.Floats[1], Arr.Floats[2])
+    else
+      SkyAxis := TVector3.Zero;
+    FMap.ChangeSky(O.Get('name', ''), True, O.Get('rotate', 0.0), True, O.Get('autoRotate', True), True, SkyAxis);
+  end;
 
   Arr := Obj.Get('lightStyles', TJSONArray(nil));
   if Arr <> nil then

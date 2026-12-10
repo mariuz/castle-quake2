@@ -62,6 +62,7 @@ type
     FSkyOverride: String;
     FSkyRotate: Single;
     FSkyAxis: TVector3;
+    FSkyAutoRotate: Boolean;
     procedure SetBackground(const Value: TCastleBackground);
     procedure SetPakUrl(const Value: String);
     procedure SetMapName(const Value: String);
@@ -107,11 +108,18 @@ type
     { The "sky" console command: another sky, rotating Rotate degrees a
       second around Axis (Quake coordinates), until the next map }
     procedure SetSky(const AName: String; const Rotate: Single; const Axis: TVector3);
+    { The remaster's target_sky: change only what it specifies (AName ''
+      keeps the sky's images), until the next map }
+    procedure ChangeSky(const AName: String; const SetRotate: Boolean; const Rotate: Single;
+      const SetAutoRotate, AutoRotate: Boolean; const SetAxis: Boolean; const Axis: TVector3);
     { Turn the skybox for the time (seconds) of the level: worldspawn
-      "skyrotate" degrees a second around "skyaxis" (R_SetSky) }
+      "skyrotate" degrees a second around "skyaxis" (R_SetSky); with the
+      remaster's "skyautorotate" 0, turned by "skyrotate" degrees once,
+      not animated (as q2pro reads its CS_SKYROTATE) }
     procedure UpdateSkyRotation(const Time: Single);
     property SkyRotate: Single read FSkyRotate;
     property SkyAxis: TVector3 read FSkyAxis;
+    property SkyAutoRotate: Boolean read FSkyAutoRotate;
 
     { Loaded map data, nil when no map is loaded. }
     property Bsp: TQuakeBsp read FBsp;
@@ -212,6 +220,7 @@ constructor TQuakeMap.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FPakUrl := DefaultPakUrl;
+  FSkyAutoRotate := True;
   FPreviewModels := specialize TObjectList<TQuakeMd2Instance>.Create(True);
 end;
 
@@ -468,6 +477,7 @@ begin
   begin
     FSkyRotate := FBsp.FindEntity('worldspawn').GetFloat('skyrotate', 0);
     FSkyAxis := FBsp.FindEntity('worldspawn').GetVector('skyaxis', TVector3.Zero);
+    FSkyAutoRotate := FBsp.FindEntity('worldspawn').GetFloat('skyautorotate', 1) <> 0;
   end;
   Sky := GetSkyName;
   FBackground.SkyTopColor := Vector3(0.05, 0.05, 0.08);
@@ -626,6 +636,33 @@ begin
   ApplySky;
   FSkyRotate := Rotate;
   FSkyAxis := Axis;
+  FSkyAutoRotate := True;
+end;
+
+procedure TQuakeMap.ChangeSky(const AName: String; const SetRotate: Boolean; const Rotate: Single;
+  const SetAutoRotate, AutoRotate: Boolean; const SetAxis: Boolean; const Axis: TVector3);
+var
+  OldRotate: Single;
+  OldAxis: TVector3;
+  OldAuto: Boolean;
+begin
+  OldRotate := FSkyRotate;
+  OldAxis := FSkyAxis;
+  OldAuto := FSkyAutoRotate;
+  if AName <> '' then
+  begin
+    FSkyOverride := AName;
+    ApplySky;
+  end;
+  FSkyRotate := OldRotate;
+  FSkyAxis := OldAxis;
+  FSkyAutoRotate := OldAuto;
+  if SetRotate then
+    FSkyRotate := Rotate;
+  if SetAutoRotate then
+    FSkyAutoRotate := AutoRotate;
+  if SetAxis then
+    FSkyAxis := Axis;
 end;
 
 procedure TQuakeMap.UpdateSkyRotation(const Time: Single);
@@ -644,7 +681,10 @@ begin
   Axis := QuakeToCge(FSkyAxis);
   if Axis.IsZero then
     Axis := Vector3(0, 1, 0);
-  FBackground.Rotation := Vector4(Axis.Normalize, DegToRad(FMod(Time * FSkyRotate, 360)));
+  if FSkyAutoRotate then
+    FBackground.Rotation := Vector4(Axis.Normalize, DegToRad(FMod(Time * FSkyRotate, 360)))
+  else
+    FBackground.Rotation := Vector4(Axis.Normalize, DegToRad(FMod(FSkyRotate, 360)));
 end;
 
 function TQuakeMap.GetSkyName: String;

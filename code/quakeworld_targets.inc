@@ -219,6 +219,9 @@ begin
   if CName = 'target_steam' then
     SteamUse(Ent, FUseSource)
   else
+  if CName = 'target_sky' then
+    SkyUse(Ent)
+  else
   if CName = 'target_anger' then
     AngerUse(Ent)
   else
@@ -747,6 +750,22 @@ begin
     Dir := Dir.Normalize;
   Pos := QuakeToCge(Ent.Origin) + Dir * (Speed * 0.5);
   Particles.SpawnSteam(Pos, Dir, Ent.GetInt('count', 32), Speed, Ent.GetInt('sounds', 8));
+end;
+
+procedure TQuakeWorld.SkyUse(const Ent: TQuakeEntity);
+var
+  Motion: String;
+begin
+  FMap.ChangeSky(Ent.GetField('sky'),
+    Ent.HasField('skyrotate'), Ent.GetFloat('skyrotate', 0),
+    Ent.HasField('skyautorotate'), Ent.GetInt('skyautorotate', 1) <> 0,
+    Ent.HasField('skyaxis'), Ent.GetVector('skyaxis', TVector3.Zero));
+  if FMap.SkyAutoRotate then
+    Motion := 'degrees a second'
+  else
+    Motion := 'degrees, fixed';
+  WritelnLog('QuakeWorld', 'target_sky: sky %s, rotate %.1f %s, axis %s',
+    [FMap.SkyName, FMap.SkyRotate, Motion, FMap.SkyAxis.ToString]);
 end;
 
 procedure TQuakeWorld.SteamUse(const Ent, Activator: TQuakeEntity);
