@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.36.0 — 2026-12-10
+
+Brighter doorways in random levels. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
 
 - Random levels: a light over every door (except the secret one), so doorways and key door alcoves are no longer much darker than the rooms (seen in Yamagi Quake II with exported levels).
 
