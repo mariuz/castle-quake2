@@ -331,11 +331,11 @@ jobs:
           if grep -qE "silent for 2 s|UDP (send|receive) .*failed" test_output/host.log test_output/join.log; then echo "::warning::Join over UDP lost packets on localhost (see the link lines)"; grep -hE "silent for|heard again|link:|UDP (send|receive)" test_output/host.log test_output/join.log; fi
           # Bots from snapshots (E.4 step 3): botplay plays the view's player and "addbot 3 snap" a test client, both
           # reading only their clients' snapshots (players, items, solid boxes) and the map's brushes; they fight
-          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set botplay 3 --autotest demo1 test_output/botsnap --demo 'W:1,O:addbot 3 snap,O:clientgoto 1 -1296 1264 160,G:-1168 1264 160,W:10,V,W:10,V,W:20,V,Q' > test_output/botsnap.log 2>&1
+          timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 +set deathmatch 1 +set skill 3 +set botplay 3 --autotest demo1 test_output/botsnap --demo 'W:1,O:addbot 3 snap,O:clientgoto 1 -1296 1264 160,G:-1168 1264 160,W:10,V,O:clientgoto 1 -1296 1264 160,G:-1168 1264 160,W:10,V,O:clientgoto 1 -1296 1264 160,G:-1168 1264 160,W:20,V,Q' > test_output/botsnap.log 2>&1
           L=test_output/botsnap.log
           grep -E "View bot|Bot 1:|Broadcast" $L
           grep -q "View bot on: skill 3, from snapshots" $L && grep -q "Bot 1 added: player 2, skill 3, from snapshots" $L && grep -qE "View bot: .*, shots [1-9]" $L && grep -qE "Bot 1: .*, shots [1-9]" $L && grep -qE "Player [12] hurt by Player [12]" $L && ! grep -q Exception $L || { echo "::error::Bots from snapshots (see botsnap.log)"; exit 1; }
-          # (40 s: in 20 s the bots sometimes miss and lose each other; a kill comes in about 3 runs of 4: logged, not required)
+          # (the two are put face to face again before each check: after a first miss they can lose each other for good, so a single placement sometimes gave no hit in 40 s; kills are logged, not required)
           echo "botsnap kills: $(grep -cE 'Broadcast: Player [12] was killed by Player [12]' $L)"
           # A bot in each game over UDP: the host puts the joiner next to its player (playergoto); the joiner's bot sees
           # the host's player in its snapshots, they fight, and its prediction (other players and barrels are solid in

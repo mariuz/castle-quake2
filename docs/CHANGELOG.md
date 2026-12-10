@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CI: the bots-from-snapshots test puts the two bots face to face again before each of its checks: after a first miss they could lose each other for the whole test (no hit in 40 s on CI). With the new placements they hit each other 5 to 50 times in 5 runs of 5.
 - Joining over UDP: the logs now tell lost packets from failed sends (errno, failed sends not counted as sent, silences over 2 s and their end, and on Linux the socket's receive queue and drops), to find why a joining game once stopped getting snapshots on CI; on Linux also the system's UDP memory and error counters and the container's memory. CI warns when a UDP test loses packets.
 
 ## v0.34.0 — 2026-11-29
