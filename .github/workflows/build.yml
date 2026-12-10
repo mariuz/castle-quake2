@@ -101,8 +101,13 @@ jobs:
 
       - name: Install virtual display and Mesa
         run: |
+          # Mesa from bookworm-backports (25.0): Debian 12's own Mesa 22.3 sometimes spent minutes drawing one frame
+          # in llvmpipe (one rasterizer thread busy, the game waiting in glXSwapBuffers), which broke the bot tests;
+          # locally 4 runs of 6 stalled with 22.3, none of 5 with 25.0
+          echo "deb http://deb.debian.org/debian bookworm-backports main" > /etc/apt/sources.list.d/backports.list
           apt-get update
-          apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 libopenal1 gdb
+          apt-get install -y --no-install-recommends xvfb xauth libopenal1 gdb
+          apt-get install -y --no-install-recommends -t bookworm-backports libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libegl1
 
       - name: Parser unit tests
         working-directory: tests
