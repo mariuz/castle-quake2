@@ -2,7 +2,7 @@
 
 ## v0.35.0 — 2026-12-10
 
-Finding why CI's multiplayer bot tests failed: scripted runs now report frames that stall, with backtraces, and CI runs a newer Mesa. Your games now log their network links in detail. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
+Finding why CI's multiplayer bot tests failed: scripted runs now report frames that stall, with backtraces, and CI runs a newer Mesa. Games that host or join over UDP now log their network links in detail. Windows, Linux and Android packages below; the browser build is at <https://mariuz.github.io/castle-quake2/>.
 
 - Scripted runs log a frame that doesn't end for 15 s (`StallWatchdog`), with every thread's backtrace from gdb and the functions found on the main thread's stack (Linux), then how long it lasted. CI's bots-over-UDP test failed again because the hosting game froze for over 30 s right after the other game joined (its socket then dropped the joiner's packets), and again at its end; That test now also says which game failed and with what exit code. `stall <seconds>` in the console tries the watchdog. It found the cause at once: the games were waiting in `glXSwapBuffers` while one of Mesa's software rasterizer threads drew a single frame for up to minutes. This happens with Debian 12's Mesa 22.3, which CI's container has (4 runs of the bots-from-snapshots test in 6 stalled with it here), and never with Mesa 25.0 (0 of 5). CI now installs Mesa 25.0 from Debian's backports.
 
