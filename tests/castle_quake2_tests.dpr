@@ -2622,6 +2622,89 @@ begin
   Check(Styled >= 2, 'random levels have rooms with flickering or pulsing lights');
 end;
 
+{ Doorways (tinted by their key) and corridors get lights of their own }
+procedure TestLevelPassageLights;
+const
+  NX: array[0..3] of Integer = (1, -1, 0, 0);
+  NY: array[0..3] of Integer = (0, 0, 1, -1);
+var
+  Level: TQuakeLevel;
+  Report: TLevelGenReport;
+  Seed: Cardinal;
+  X, Y, D: Integer;
+  C, N: PLevelCell;
+  DoorsOk, KeysOk, CellsOk: Boolean;
+  KeyDoorSides, DoorLights, CorridorLights: Integer;
+
+  function LightWithin(const CX, CY: Integer; const Range: Single; const Tinted: Boolean): Boolean;
+  var
+    E: TLevelEntity;
+    P: TVector3;
+  begin
+    P := Level.CellFloorCenter(CX, CY);
+    for E in Level.Entities do
+      if (E.EntClass = 'light') and (Sqr(E.Origin.X - P.X) + Sqr(E.Origin.Y - P.Y) <= Sqr(Range)) and
+         ((not Tinted) or (E.Key('_color') <> '')) then
+        Exit(True);
+    Result := False;
+  end;
+
+begin
+  DoorsOk := True;
+  KeysOk := True;
+  CellsOk := True;
+  KeyDoorSides := 0;
+  DoorLights := 0;
+  CorridorLights := 0;
+  for Seed := 1 to 12 do
+  begin
+    Level := GenerateLevel(Seed, DefaultLevelGenOptions, Report);
+    try
+      Inc(DoorLights, Report.DoorLights + Report.DoorSideLights);
+      Inc(CorridorLights, Report.CorridorLights);
+      for Y := 1 to Level.Height - 2 do
+        for X := 1 to Level.Width - 2 do
+        begin
+          C := Level.Cell(X, Y);
+          if C^.Solid then
+            Continue;
+          if (not C^.Door) and (not C^.Sky) and not LightWithin(X, Y, 288, False) then
+          begin
+            CellsOk := False;
+            Writeln('  seed ', Seed, ': cell ', X, ' ', Y, ' far from every light');
+          end;
+          if (not C^.Door) or C^.SecretDoor then
+            Continue;
+          for D := 0 to 3 do
+          begin
+            N := Level.Cell(X + NX[D], Y + NY[D]);
+            if N^.Solid or N^.Door or N^.Sky or N^.Window then
+              Continue;
+            if not LightWithin(X + NX[D], Y + NY[D], 96, False) then
+            begin
+              DoorsOk := False;
+              Writeln('  seed ', Seed, ': door ', X, ' ', Y, ' dark on side ', D);
+            end;
+            if C^.Key <> 0 then
+            begin
+              Inc(KeyDoorSides);
+              if not LightWithin(X + NX[D], Y + NY[D], 96, True) then
+              begin
+                KeysOk := False;
+                Writeln('  seed ', Seed, ': key door ', X, ' ', Y, ' without a tinted light on side ', D);
+              end;
+            end;
+          end;
+        end;
+    finally
+      Level.Free;
+    end;
+  end;
+  Check(DoorsOk and (DoorLights > 0), 'random levels: a light within 96 units of each side of every door');
+  Check(KeysOk and (KeyDoorSides > 0), 'key doors have lights tinted by their key on both sides');
+  Check(CellsOk and (CorridorLights > 0), 'random levels: corridors get lights, no open cell far from a light');
+end;
+
 procedure TestLevelSecretDoors;
 var
   Level, Loaded: TQuakeLevel;
@@ -4547,6 +4630,7 @@ begin
   TestLevelNodeFaces;
   TestLevelSecretDoors;
   TestLevelLightStyles;
+  TestLevelPassageLights;
   TestMapLevelUrl;
   TestRecord;
   TestGun;

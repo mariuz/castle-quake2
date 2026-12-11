@@ -180,7 +180,7 @@ jobs:
           # Through water (demo1's pool seen from above: the warp gets its surfaces, off with waterview 0)
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/watersky --demo 'O:notarget,W:1,O:noclip,G:700 640 -190,A:90,P:-70,W:0.5,S,O:waterview 0,W:0.2,O:waterview 1,W:0.2,Q' > test_output/watersky.log 2>&1
           L=test_output/watersky.log
-          grep -q "Water view: [1-9][0-9]* liquid surfaces seen through" $L && grep -q "Water view: warping through [1-9]" $L && grep -q "Water view: warping through 0 surfaces" $L && ! grep -qE "Exception|GLSL" $L || { echo "::error::The water view or target_sky misbehaved (see watersky.log)"; exit 1; }
+          grep -q "Water view: [1-9][0-9]* liquid surfaces seen through" $L && grep -q "Water view: warping through [1-9]" $L && grep -q "Water view: warping through 0 surfaces" $L && ! grep -qE "Exception|GLSL" $L || { echo "::error::The water view misbehaved (see watersky.log)"; exit 1; }
           # The Reckoning's props (spawned; the demo has no models for them): the pulsing laser hurts
           # through the player and switches off, the rotating light switches on, the viper missile fires
           # once, the transport flies hidden until used, the welding sparks / amb4 run, the nuke removes
@@ -273,10 +273,11 @@ jobs:
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/runpace --demo 'W:1.5,Y,G:-904 780 -2,A:90,W:0.3,O:spawn monster_parasite origin "-904 1350 -24" angle 270,W:0.8,V,W:1,V,Q' > test_output/runpace.log 2>&1
           grep "Demo: Monster 21 monster_parasite" test_output/runpace.log | grep -oE "pos [-0-9.]+ [-0-9.]+" | awk '{ x[NR] = $2; y[NR] = $3 } END { d = sqrt((x[2]-x[1])^2 + (y[2]-y[1])^2); print "parasite ran " d; exit !(NR == 2 && d > 180 && d < 300) }' && ! grep -q Exception test_output/runpace.log || { echo "::error::The parasite did not run at its Quake 2 pace (see runpace.log)"; exit 1; }
           # Random level: generated on demand (rand7), the player stands on its
-          # floor, the exit trigger leads to the next random level (rand8)
+          # floor, the exit trigger leads to the next random level (rand8);
+          # rand8's doorways have lights of their own
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/randmap --demo 'W:1,O:randmap 7,W:1.5,V,S,O:notarget,E:exit,W:1,B:enter,W:2.5,V,S,Q' > test_output/randmap.log 2>&1
           L=test_output/randmap.log
-          grep -q "Generated rand7: " $L && grep -q 'Loading level "rand8"' $L && grep -q "Generated rand8: " $L && grep -q "on ground True" $L && grep -q "player stuck 0" $L && ! grep -q Exception $L || { echo "::error::Random level failed (see randmap.log)"; exit 1; }
+          grep -q "Generated rand7: " $L && grep -q 'Loading level "rand8"' $L && grep -qE "Generated rand8: .* [1-9][0-9]* door side lights" $L && grep -q "on ground True" $L && grep -q "player stuck 0" $L && ! grep -q Exception $L || { echo "::error::Random level failed (see randmap.log)"; exit 1; }
           # Ambush: walking into rand3's first ambush room (its trigger_once, compiled as a brush model) spawns the monster waiting there
           timeout 600 xvfb-run -a -s "-screen 0 1600x900x24" ./castle-quake2 --autotest demo1 test_output/ambush --demo "O:randmap 3,W:2,Y,O:notarget,V,G:1056 2240 72,W:1.5,V,S,Q" > test_output/ambush.log 2>&1
           grep -q "Monsters: 0 alerted of 36 alive" test_output/ambush.log && grep -q "spawned (trigger_spawn)" test_output/ambush.log && grep -q "Monsters: 0 alerted of 37 alive" test_output/ambush.log && ! grep -q Exception test_output/ambush.log || { echo "::error::The rand3 ambush did not spawn (see ambush.log)"; exit 1; }

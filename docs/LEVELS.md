@@ -12,7 +12,7 @@ Pick *Random Level* in the menu, or type `randmap [seed]` in the console. Every 
 - **Progress:** some corridors have doors; the exit is locked behind a switch or a blue key, and often the blue key lies in a vault only the red key opens.
 - **Monsters:** they grow tougher along the way; some only appear on harder skills or wait in ambush, and in some rooms more appear as soon as you walk in.
 - **Pickups:** weapons come in order of strength, with ammo after them and health after the fights.
-- **Light:** some rooms have flickering or pulsing lights; every door (except the secret one) has a light over it, so doorways aren't darker than the rooms.
+- **Light:** some rooms have flickering or pulsing lights; every door (except the secret one) has a light over it, so doorways aren't darker than the rooms; dark corridors get lights of their own, and locked doors glow in their key's colour.
 - **Secrets:** a secret room hides behind a wall that opens when you shoot it, with a reward and a teleporter back to the start.
 - **The exit** leads to the next random level.
 

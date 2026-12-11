@@ -51,8 +51,9 @@ type
     Ambushes, AmbushMonsters: Integer;
     { Rooms whose lights flicker or pulse (Quake 2 light styles) }
     FlickeringRooms: Integer;
-    { Lights put over doors (AddLights) }
-    DoorLights: Integer;
+    { Lights put over doors (AddLights), then beside doors still dark or
+      locked by a key and in dark corridor cells (AddPassageLights) }
+    DoorLights, DoorSideLights, CorridorLights: Integer;
     StartRoom, ExitRoom, SecretRoom: Integer;
     { The secret door's cell (-1 without a secret room) }
     SecretDoorX, SecretDoorY: Integer;
@@ -1650,6 +1651,98 @@ var
     end;
   end;
 
+  { Is there a light within Range units of cell (X, Y)'s middle that sees
+    it (no solid cell on the line between, on the grid)? Tinted: only
+    coloured lights count }
+  function LitNear(const X, Y: Integer; const Range: Single; const Tinted: Boolean = False): Boolean;
+  var
+    E: TLevelEntity;
+    P: TVector3;
+    I, Steps: Integer;
+    SX, SY: Single;
+    Blocked: Boolean;
+  begin
+    P := Level.CellFloorCenter(X, Y);
+    for E in Level.Entities do
+    begin
+      if (E.EntClass <> 'light') or (Tinted and (E.Key('_color') = '')) then
+        Continue;
+      if Sqr(E.Origin.X - P.X) + Sqr(E.Origin.Y - P.Y) > Sqr(Range) then
+        Continue;
+      Steps := Max(1, Ceil(Sqrt(Sqr(E.Origin.X - P.X) + Sqr(E.Origin.Y - P.Y)) / 8));
+      Blocked := False;
+      for I := 1 to Steps - 1 do
+      begin
+        SX := P.X + (E.Origin.X - P.X) * I / Steps;
+        SY := P.Y + (E.Origin.Y - P.Y) * I / Steps;
+        if Level.Cell(Floor(SX / LevelCellSize), Floor(SY / LevelCellSize))^.Solid then
+        begin
+          Blocked := True;
+          Break;
+        end;
+      end;
+      if not Blocked then
+        Exit(True);
+    end;
+    Result := False;
+  end;
+
+  { More lights for doorways and corridors (after everything else is
+    placed, so nothing else moves; AddLights already put one over each
+    door): each side of a door still dark, and both sides of a key door
+    tinted by its key, then corridor cells left dark }
+  procedure AddPassageLights;
+  const
+    DoorLightRange = 96;
+    CorridorLightRange = 176;
+  var
+    X, Y, D, NX, NY: Integer;
+    C, N: PLevelCell;
+    E: TLevelEntity;
+  begin
+    for Y := 1 to Level.Height - 2 do
+      for X := 1 to Level.Width - 2 do
+      begin
+        C := Level.Cell(X, Y);
+        if C^.Solid or not C^.Door or C^.SecretDoor then
+          Continue;
+        for D := 0 to 3 do
+        begin
+          NX := X + DX[D];
+          NY := Y + DY[D];
+          N := Level.Cell(NX, NY);
+          if N^.Solid or N^.Door or N^.Sky or N^.Window or LitNear(NX, NY, DoorLightRange, C^.Key <> 0) then
+            Continue;
+          E := Level.AddEntityAtCell('light', NX, NY);
+          case C^.Key of
+            1:
+              begin
+                E.SetKey('light', '260');
+                E.SetKey('_color', '0.55 0.7 1');
+              end;
+            2:
+              begin
+                E.SetKey('light', '260');
+                E.SetKey('_color', '1 0.55 0.45');
+              end;
+            else
+              E.SetKey('light', '200');
+          end;
+          Inc(Report.DoorSideLights);
+        end;
+      end;
+    for Y := 1 to Level.Height - 2 do
+      for X := 1 to Level.Width - 2 do
+      begin
+        C := Level.Cell(X, Y);
+        if C^.Solid or C^.Door or C^.Sky or C^.Window or (CellRoom(X, Y) >= 0) or
+           LitNear(X, Y, CorridorLightRange) then
+          Continue;
+        Level.AddEntityAtCell('light', X, Y).SetKey('light', '180');
+        Inc(Report.CorridorLights);
+      end;
+  end;
+
   procedure AddExit(const ExitRoom: Integer);
   var
     E: TLevelEntity;
@@ -1732,6 +1825,7 @@ begin
   AddSecretTeleporter(Report.SecretRoom, StartRoom);
   AddExit(ExitRoom);
   AddWindows;
+  AddPassageLights;
 
   Report.Rooms := Length(Rooms);
   Report.Links := Length(Links);
@@ -1768,11 +1862,11 @@ begin
     if IsRandomMapName(Name, Seed) then
     begin
       Level := GenerateLevel(Seed, DefaultLevelGenOptions, Report);
-      WritelnLog('QuakeLevelGen', 'Generated %s: %d rooms, %d links (%d loops), %d open cells (%d fixed, %d walled), %d doors, %d pools (%d slime), %d lifts, %d ladders, %d switches, %d key doors, %d teleporters, %d lava pits, %d outdoor rooms, %d ramps, %d windows, %d diagonal walls, %d round rooms, %d monsters, %d ambushes (%d monsters), %d flickering rooms, %d lit doors, %d items, secret room %d',
+      WritelnLog('QuakeLevelGen', 'Generated %s: %d rooms, %d links (%d loops), %d open cells (%d fixed, %d walled), %d doors, %d pools (%d slime), %d lifts, %d ladders, %d switches, %d key doors, %d teleporters, %d lava pits, %d outdoor rooms, %d ramps, %d windows, %d diagonal walls, %d round rooms, %d monsters, %d ambushes (%d monsters), %d flickering rooms, %d lit doors, %d door side lights, %d corridor lights, %d items, secret room %d',
         [Name, Report.Rooms, Report.Links, Report.Loops, Report.OpenCells, Report.FixedCells,
          Report.WalledCells, Report.Doors, Report.Pools, Report.SlimePools, Report.Lifts, Report.Ladders, Report.Switches,
          Report.KeyDoors, Report.Teleporters, Report.LavaPools, Report.OutdoorRooms, Report.Ramps, Report.Windows, Report.Diagonals, Report.RoundRooms, Report.Monsters,
-         Report.Ambushes, Report.AmbushMonsters, Report.FlickeringRooms, Report.DoorLights, Report.Items, Report.SecretRoom]);
+         Report.Ambushes, Report.AmbushMonsters, Report.FlickeringRooms, Report.DoorLights, Report.DoorSideLights, Report.CorridorLights, Report.Items, Report.SecretRoom]);
     end else
     if UriExists(LevelFileUrl(Name)) = ueFile then
     begin
